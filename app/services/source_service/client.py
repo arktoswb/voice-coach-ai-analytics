@@ -43,7 +43,17 @@ class SourceService:
             response.raise_for_status()
         except httpx2.HTTPError as error:
             return Reachability(False, None, f"{type(error).__name__}: {error}")
-        version = response.json().get("api_version")
+        # Something else may answer at the URL, such as another server or a
+        # proxy's HTML error page: report it rather than fail the request.
+        try:
+            body = response.json()
+        except ValueError:
+            body = None
+        if not isinstance(body, dict):
+            return Reachability(
+                False, None, "Answered, but not with the service's health JSON object."
+            )
+        version = body.get("api_version")
         return Reachability(True, version if isinstance(version, str) else None, None)
 
     def close(self) -> None:

@@ -1,4 +1,5 @@
 import httpx2
+import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
@@ -49,3 +50,28 @@ def test_sends_the_analytics_key(config: AppConfig) -> None:
     with TestClient(app) as client:
         assert client.get("/status").json()["source"]["analytics_key_set"] is True
     assert sent[-1].headers[feed.key_header] == "k"
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        httpx2.Response(200, content=b""),
+        httpx2.Response(200, content=b"<html></html>"),
+        httpx2.Response(200, json=[1, 2]),
+        httpx2.Response(200, content=b"null"),
+    ],
+    ids=["empty", "html", "list", "null"],
+)
+def test_an_answer_that_is_not_the_service(
+    config: AppConfig, answer: httpx2.Response
+) -> None:
+    app = create_app(config, source_transport=httpx2.MockTransport(lambda _: answer))
+    with TestClient(app) as client:
+        response = client.get("/status")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["source"]["reachable"] is False
+    assert body["source"]["error"]
+    assert body["feed"]["refresh_interval_seconds"] == (
+        config.change_feed.refresh_interval_seconds
+    )
