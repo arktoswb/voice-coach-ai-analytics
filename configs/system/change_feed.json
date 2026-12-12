@@ -1,0 +1,16 @@
+{
+  "description": "How the backend reads the service's change feed (integration_docs/API_ANALYTICS.md in the service repo). Every refresh_interval_seconds it reads the changes after its checkpoint, applies them to its DB and acknowledges them. Calls send the key from key_secret in key_header, and the version headers every client of the service sends.",
+  "source_service": {
+    "description": "The service this repo reads. api_version is the service API version this repo is built against, sent as X-API-Version.",
+    "url": "http://127.0.0.1:8000",
+    "api_version": "0.1.0",
+    "requested_api_version_header": "X-API-Version",
+    "client_version_header": "X-Client-Version",
+    "health_path": "/health",
+    "request_timeout_seconds": 10
+  },
+  "key_header": "X-Analytics-Key",
+  "key_secret": "ANALYTICS_API_KEY",
+  "refresh_interval_seconds": 60,
+  "page_size": 500
+}

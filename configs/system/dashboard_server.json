@@ -1,0 +1,5 @@
+{
+  "description": "Where the Next.js dashboard runs. uv run dev starts it here and tells it the backend's URL from server.json; the dashboard calls the backend through its own /api/ path.",
+  "host": "127.0.0.1",
+  "port": 3100
+}

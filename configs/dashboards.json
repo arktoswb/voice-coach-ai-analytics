@@ -1,0 +1,47 @@
+{
+  "description": "The dashboards the web page lists, in this order. id is the dashboard's path: /dashboards/<id>. entities names the change feed entities it draws from, as the service's configs/system/analytics_change_feed.json names them, and telemetry_events for telemetry.",
+  "dashboards": [
+    {
+      "id": "overview",
+      "title": "Overview",
+      "description": "Users, artifacts and coach sessions over time.",
+      "entities": ["users", "artifacts", "session_logs"]
+    },
+    {
+      "id": "users",
+      "title": "Users",
+      "description": "Sign-ups and settings: theme and coach voice.",
+      "entities": ["users"]
+    },
+    {
+      "id": "artifacts",
+      "title": "Artifacts",
+      "description": "Coach artifacts created, changed and deleted.",
+      "entities": ["artifacts"]
+    },
+    {
+      "id": "sessions",
+      "title": "Coach sessions",
+      "description": "Finished coach sessions from the Session Log.",
+      "entities": ["session_logs"]
+    },
+    {
+      "id": "agent-calls",
+      "title": "Agent calls",
+      "description": "Agent calls, A/B variants, latency, tokens and errors.",
+      "entities": ["agent_calls"]
+    },
+    {
+      "id": "telemetry",
+      "title": "Telemetry",
+      "description": "Client and server telemetry events.",
+      "entities": ["telemetry_events"]
+    },
+    {
+      "id": "feedback",
+      "title": "Feedback",
+      "description": "Feature requests and contact messages.",
+      "entities": ["feature_requests", "contact_messages"]
+    }
+  ]
+}
