@@ -11,6 +11,9 @@
   },
   "key_header": "X-Analytics-Key",
   "key_secret": "ANALYTICS_API_KEY",
-  "refresh_interval_seconds": 60,
-  "page_size": 500
+  "refresh_interval_seconds": 600,
+  "page": {
+    "description": "limit: sent as the limit query parameter of GET /analytics/changes and GET /analytics/snapshot/{entity}, so the most changes or snapshot rows the service returns in one answer. The reader asks again while has_more. Must not be more than page.max_size in the service's configs/system/analytics_change_feed.json, or the service answers 422.",
+    "limit": 500
+  }
 }

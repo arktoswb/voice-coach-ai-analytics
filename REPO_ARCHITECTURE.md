@@ -24,7 +24,7 @@ This repo is the analytics service. It has a backend with its own DB and a web d
     - `server.json`. Backend host, port, log format, CORS.
     - `dashboard_server.json`. Host and port of the Next.js dashboard.
     - `database.json`. DB URL. A SQLite file in `data/`.
-    - `change_feed.json`. The service this repo reads: its URL, the service API version this repo is built against, the version headers, the analytics key header and secret, the refresh interval and the page size.
+    - `change_feed.json`. The service this repo reads: its URL, the service API version this repo is built against, the version headers, the analytics key header and secret, the refresh interval, and how many changes or snapshot rows to ask for in one request (`page.limit`).
   - `historic.json`. Which daily snapshots to freeze and from which date.
 - `data/`. Local SQLite DB file. Gitignored, created on first run.
 - `app/`. Backend source code: boilerplate that implements the configs.

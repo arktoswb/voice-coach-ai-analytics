@@ -196,6 +196,11 @@ class SourceServiceConfig(_Model):
         return self
 
 
+class ChangeFeedPage(_Model):
+    description: str
+    limit: int = Field(ge=1)
+
+
 class ChangeFeedConfig(_Model):
     """configs/system/change_feed.json"""
 
@@ -204,7 +209,7 @@ class ChangeFeedConfig(_Model):
     key_header: str
     key_secret: str
     refresh_interval_seconds: float = Field(gt=0)
-    page_size: int = Field(ge=1)
+    page: ChangeFeedPage
 
 
 # configs/dashboards.json
