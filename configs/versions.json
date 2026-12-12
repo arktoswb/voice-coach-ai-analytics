@@ -18,6 +18,7 @@
         "Repo scaffold: FastAPI backend with a typed config loader, its own SQLite DB with Alembic migrations, a Next.js dashboard, CI.",
         "Configs for the service URL, the analytics key, the refresh interval and the dashboard list.",
         "GET /health, GET /status (the service's reachability, key set, feed checkpoint), GET /dashboards.",
+        "Dashboard menu from configs/dashboards.json: Feedback, Users and AI agent calls, each with its timeseries, table and logs views.",
         "make install and make dev: install everything, run the backend and the dashboard together."
       ],
       "compatibility": "In development: no compatibility promised yet."

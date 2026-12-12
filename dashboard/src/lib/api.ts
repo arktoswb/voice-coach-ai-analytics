@@ -1,11 +1,21 @@
 // Calls to the backend, through the /api/ rewrite in next.config.ts. The
 // shapes match the backend's response models in app/routers/.
 
+export type ViewType = "timeseries" | "table" | "logs";
+
+export type DashboardView = {
+  id: string;
+  title: string;
+  description: string;
+  type: ViewType;
+  entities: string[];
+};
+
 export type Dashboard = {
   id: string;
   title: string;
   description: string;
-  entities: string[];
+  views: DashboardView[];
 };
 
 export type DashboardsResponse = {
@@ -13,6 +23,10 @@ export type DashboardsResponse = {
   refresh_interval_seconds: number;
   dashboards: Dashboard[];
 };
+
+export function viewPath(dashboard: Dashboard, view: DashboardView): string {
+  return `/dashboards/${dashboard.id}/${view.id}`;
+}
 
 export type StatusResponse = {
   source: {

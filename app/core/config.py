@@ -215,16 +215,45 @@ class ChangeFeedConfig(_Model):
 # configs/dashboards.json
 
 
-class DashboardEntry(_Model):
+class ViewType(StrEnum):
+    TIMESERIES = "timeseries"
+    TABLE = "table"
+    LOGS = "logs"
+
+
+def _check_id(id: str) -> None:
+    if DASHBOARD_ID.fullmatch(id) is None:
+        raise ValueError(f"id {id!r} must be lowercase-with-dashes")
+
+
+def _check_unique(ids: list[str], what: str) -> None:
+    if len(set(ids)) != len(ids):
+        raise ValueError(f"{what} ids must be unique")
+
+
+class DashboardView(_Model):
     id: str
     title: str
     description: str
+    type: ViewType
     entities: list[str] = Field(min_length=1)
 
     @model_validator(mode="after")
     def _check(self) -> Self:
-        if DASHBOARD_ID.fullmatch(self.id) is None:
-            raise ValueError(f"dashboard id {self.id!r} must be lowercase-with-dashes")
+        _check_id(self.id)
+        return self
+
+
+class DashboardEntry(_Model):
+    id: str
+    title: str
+    description: str
+    views: list[DashboardView] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        _check_id(self.id)
+        _check_unique([v.id for v in self.views], f"dashboard {self.id}: view")
         return self
 
 
@@ -234,9 +263,7 @@ class DashboardsConfig(_Model):
 
     @model_validator(mode="after")
     def _check(self) -> Self:
-        ids = [d.id for d in self.dashboards]
-        if len(set(ids)) != len(ids):
-            raise ValueError("dashboard ids must be unique")
+        _check_unique([d.id for d in self.dashboards], "dashboard")
         return self
 
 

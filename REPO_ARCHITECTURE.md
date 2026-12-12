@@ -19,7 +19,7 @@ This repo is the analytics service. It has a backend with its own DB and a web d
 - `configs/`. JSON files that configure the project. All business logic lives here. No loose constants in code. A new feature that can use a config gets one. Every file has a typed model in `app/core/config.py`, which is the only code that reads them. The dashboard never reads them: it gets what it needs from the backend's API.
   - `versions.json`. Log of released versions and the version in development, with a description of changes and backwards compatibility rules for each. Sent to the service as `X-Client-Version`.
   - `secrets.json`. Describes each secret. Values live in `.env`.
-  - `dashboards.json`. The dashboards the page lists, in order: id, title, description, and the change feed entities each draws from. Later, each dashboard's views (table, logs, time series), default filters and graphs.
+  - `dashboards.json`. The menu: the dashboards in order, each with its views. A view has an id, title, description, type (timeseries, table or logs) and the entities it draws from. Later, each view's default filters, time windows and graphs.
   - `system/`
     - `server.json`. Backend host, port, log format, CORS.
     - `dashboard_server.json`. Host and port of the Next.js dashboard.
@@ -49,9 +49,9 @@ This repo is the analytics service. It has a backend with its own DB and a web d
   - `user_data_migration/`. Rewrite stored data when the service's entities or telemetry change, matching the service's own migration scripts.
   - `reports/`.
 - `dashboard/`. The Next.js web dashboard (App Router, TypeScript, Tailwind, Recharts). Its own `package.json`, `package-lock.json` and `.nvmrc`. It calls the backend through its `/api/` path, which `next.config.ts` rewrites to `BACKEND_URL`.
-  - `src/app/`. Pages. `layout.tsx` puts the menu beside every page. `page.tsx` opens the first dashboard. `dashboards/[id]/page.tsx` shows one dashboard from its config.
-  - `src/components/`. Shared components: the menu of dashboards (`Menu.tsx`), and later the dashboard shell and its table, logs and time series views.
-  - `src/lib/`. The backend client and its types (`api.ts`), hooks (`useBackend.ts`).
+  - `src/app/`. Pages. `layout.tsx` puts the menu beside every page. `page.tsx` opens the first view of the first dashboard, `dashboards/[dashboard]/page.tsx` the first view of that dashboard. `dashboards/[dashboard]/[view]/page.tsx` shows one view.
+  - `src/components/`. Shared components: the menu of dashboards and their views (`Menu.tsx`), and later the dashboard shell and its table, logs and time series views.
+  - `src/lib/`. The backend client and its types (`api.ts`), hooks (`useBackend.ts`, `useDashboards.ts`).
 
 ## Logging
 

@@ -47,6 +47,25 @@ def test_duplicate_dashboard_ids_fail(configs_copy: Path) -> None:
         load_config(configs_copy, env_file=None)
 
 
+def test_duplicate_view_ids_fail(configs_copy: Path) -> None:
+    path = configs_copy / "dashboards.json"
+    data = json.loads(path.read_text())
+    views = data["dashboards"][0]["views"]
+    views.append(views[0])
+    path.write_text(json.dumps(data))
+    with pytest.raises(ConfigError, match="unique"):
+        load_config(configs_copy, env_file=None)
+
+
+def test_unknown_view_type_fails(configs_copy: Path) -> None:
+    path = configs_copy / "dashboards.json"
+    data = json.loads(path.read_text())
+    data["dashboards"][0]["views"][0]["type"] = "pie"
+    path.write_text(json.dumps(data))
+    with pytest.raises(ConfigError, match="dashboards.json"):
+        load_config(configs_copy, env_file=None)
+
+
 def test_secret_described_but_not_modeled_fails(configs_copy: Path) -> None:
     path = configs_copy / "secrets.json"
     data = json.loads(path.read_text())
