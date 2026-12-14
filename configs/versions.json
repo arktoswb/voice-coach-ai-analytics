@@ -1,0 +1,27 @@
+{
+  "rules": [
+    "Versions are listed oldest first. Each version is MAJOR.MINOR.PATCH.",
+    "status is one of: development, released.",
+    "At most one version is in development, and it is the last entry. It is the version the repo is building now.",
+    "The repo version is the last entry, released or not. It is sent to the service as X-Client-Version.",
+    "The backend and the dashboard ship together from this repo, so the dashboard's calls to the backend carry no version check. The API version of the service this repo reads is source_service.api_version in configs/system/change_feed.json.",
+    "A released version stays compatible with the analytics DB it left behind: a later version migrates it, and never asks to delete it.",
+    "A version in development promises no compatibility. Its features may change until it is released.",
+    "Releasing: set status to released and released_on to the date. The next change adds the next version in development."
+  ],
+  "versions": [
+    {
+      "version": "0.1.0",
+      "status": "development",
+      "released_on": null,
+      "changes": [
+        "Repo scaffold: FastAPI backend with a typed config loader, its own SQLite DB with Alembic migrations, a Next.js dashboard, CI.",
+        "Configs for the service URL, the analytics key, the refresh interval and the dashboard list.",
+        "GET /health, GET /status (the service's reachability, key set, feed checkpoint), GET /dashboards.",
+        "Dashboard menu from configs/dashboards.json: Feedback, Users and AI agent calls, each with its timeseries, table and logs views.",
+        "make install and make dev: install everything, run the backend and the dashboard together."
+      ],
+      "compatibility": "In development: no compatibility promised yet."
+    }
+  ]
+}

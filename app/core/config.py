@@ -1,0 +1,359 @@
+"""The config loader: the only code that reads configs/, .env or the environment.
+
+Every JSON file under configs/ has a typed model here and is registered in
+CONFIG_FILES. load_config() reads and validates all of them, plus the secrets
+described in configs/secrets.json, and fails with ConfigError on any problem.
+The app calls it once at startup; code gets the result from the app (see
+app.core.deps), never by reading files itself.
+"""
+
+import json
+import re
+from datetime import date
+from enum import StrEnum
+from pathlib import Path
+from typing import Any, Self
+
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SecretStr,
+    ValidationError,
+    model_validator,
+)
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+CONFIGS_DIR = REPO_ROOT / "configs"
+ENV_FILE = REPO_ROOT / ".env"
+
+SEMVER = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
+DASHBOARD_ID = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+
+
+class ConfigError(Exception):
+    """A config file or secret is missing or invalid."""
+
+
+class _Model(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+
+# configs/versions.json
+
+
+class VersionStatus(StrEnum):
+    DEVELOPMENT = "development"
+    RELEASED = "released"
+
+
+def parse_version(text: str) -> tuple[int, int, int] | None:
+    match = SEMVER.fullmatch(text)
+    if match is None:
+        return None
+    major, minor, patch = (int(part) for part in match.groups())
+    return major, minor, patch
+
+
+class VersionEntry(_Model):
+    version: str
+    status: VersionStatus
+    released_on: date | None
+    changes: list[str] = Field(min_length=1)
+    compatibility: str
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if parse_version(self.version) is None:
+            raise ValueError(f"version {self.version!r} is not MAJOR.MINOR.PATCH")
+        in_development = self.status is VersionStatus.DEVELOPMENT
+        if in_development and self.released_on is not None:
+            raise ValueError(f"{self.version}: in development, so no released_on")
+        if not in_development and self.released_on is None:
+            raise ValueError(f"{self.version}: {self.status} needs released_on")
+        return self
+
+    @property
+    def number(self) -> tuple[int, int, int]:
+        number = parse_version(self.version)
+        assert number is not None  # checked by the validator
+        return number
+
+
+class VersionsConfig(_Model):
+    rules: list[str]
+    versions: list[VersionEntry] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        numbers = [v.number for v in self.versions]
+        if numbers != sorted(numbers) or len(set(numbers)) != len(numbers):
+            raise ValueError("versions must be unique and listed oldest first")
+        statuses = [v.status for v in self.versions]
+        if VersionStatus.DEVELOPMENT in statuses[:-1]:
+            raise ValueError("only the last version can be in development")
+        return self
+
+    @property
+    def current(self) -> VersionEntry:
+        return self.versions[-1]
+
+
+# configs/secrets.json
+
+
+class SecretDescription(_Model):
+    name: str
+    description: str
+    required: bool
+    how_to_get: str
+
+
+class SecretsConfig(_Model):
+    description: str
+    secrets: list[SecretDescription]
+
+
+class Secrets(BaseSettings):
+    """Secret values. Fields must match configs/secrets.json one to one."""
+
+    model_config = SettingsConfigDict(
+        case_sensitive=True, extra="ignore", frozen=True, env_ignore_empty=True
+    )
+
+    ANALYTICS_API_KEY: SecretStr | None = None
+
+    def is_set(self, name: str) -> bool:
+        return isinstance(getattr(self, name), SecretStr)
+
+    def require(self, name: str) -> str:
+        """The value of a secret, or ConfigError naming it when it is not set."""
+        value = getattr(self, name)
+        if not isinstance(value, SecretStr):
+            raise ConfigError(f"Secret {name} is not set. See configs/secrets.json.")
+        return value.get_secret_value()
+
+
+# configs/system/
+
+
+class ServerConfig(_Model):
+    service_name: str
+    title: str
+    host: str
+    port: int = Field(ge=1, le=65535)
+    reload: bool
+    log_format: str
+    cors_allow_origins: list[str]
+    cors_allow_origin_regex: str | None
+
+    @property
+    def url(self) -> str:
+        return f"http://{self.host}:{self.port}"
+
+
+class DashboardServerConfig(_Model):
+    description: str
+    host: str
+    port: int = Field(ge=1, le=65535)
+
+    @property
+    def url(self) -> str:
+        return f"http://{self.host}:{self.port}"
+
+
+class DatabaseConfig(_Model):
+    description: str
+    url: str
+
+    @property
+    def resolved_url(self) -> str:
+        """The url with a relative sqlite path made absolute from the repo root."""
+        prefix = "sqlite:///"
+        if self.url.startswith(prefix) and not self.url.startswith(prefix + "/"):
+            return prefix + str(REPO_ROOT / self.url[len(prefix) :])
+        return self.url
+
+
+class SourceServiceConfig(_Model):
+    description: str
+    url: str
+    api_version: str
+    requested_api_version_header: str
+    client_version_header: str
+    health_path: str
+    request_timeout_seconds: float = Field(gt=0)
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if parse_version(self.api_version) is None:
+            raise ValueError(
+                f"api_version {self.api_version!r} is not MAJOR.MINOR.PATCH"
+            )
+        if self.url.endswith("/"):
+            raise ValueError("url must not end with /")
+        return self
+
+
+class ChangeFeedPage(_Model):
+    description: str
+    limit: int = Field(ge=1)
+
+
+class ChangeFeedConfig(_Model):
+    """configs/system/change_feed.json"""
+
+    description: str
+    source_service: SourceServiceConfig
+    key_header: str
+    key_secret: str
+    refresh_interval_seconds: float = Field(gt=0)
+    page: ChangeFeedPage
+
+
+# configs/dashboards.json
+
+
+class ViewType(StrEnum):
+    TIMESERIES = "timeseries"
+    TABLE = "table"
+    LOGS = "logs"
+
+
+def _check_id(id: str) -> None:
+    if DASHBOARD_ID.fullmatch(id) is None:
+        raise ValueError(f"id {id!r} must be lowercase-with-dashes")
+
+
+def _check_unique(ids: list[str], what: str) -> None:
+    if len(set(ids)) != len(ids):
+        raise ValueError(f"{what} ids must be unique")
+
+
+class DashboardView(_Model):
+    id: str
+    title: str
+    description: str
+    type: ViewType
+    entities: list[str] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        _check_id(self.id)
+        return self
+
+
+class DashboardEntry(_Model):
+    id: str
+    title: str
+    description: str
+    views: list[DashboardView] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        _check_id(self.id)
+        _check_unique([v.id for v in self.views], f"dashboard {self.id}: view")
+        return self
+
+
+class DashboardsConfig(_Model):
+    description: str
+    dashboards: list[DashboardEntry] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        _check_unique([d.id for d in self.dashboards], "dashboard")
+        return self
+
+
+class AppConfig(_Model):
+    versions: VersionsConfig
+    secrets_info: SecretsConfig
+    server: ServerConfig
+    dashboard_server: DashboardServerConfig
+    database: DatabaseConfig
+    change_feed: ChangeFeedConfig
+    dashboards: DashboardsConfig
+    secrets: Secrets
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if self.change_feed.key_secret not in Secrets.model_fields:
+            raise ValueError(
+                f"change_feed: unknown secret {self.change_feed.key_secret}"
+            )
+        if (self.server.host, self.server.port) == (
+            self.dashboard_server.host,
+            self.dashboard_server.port,
+        ):
+            raise ValueError("server and dashboard_server need different ports")
+        return self
+
+
+# AppConfig field -> (file under configs/, its model). Every JSON file under
+# configs/ must be here.
+CONFIG_FILES: dict[str, tuple[str, type[BaseModel]]] = {
+    "versions": ("versions.json", VersionsConfig),
+    "secrets_info": ("secrets.json", SecretsConfig),
+    "server": ("system/server.json", ServerConfig),
+    "dashboard_server": ("system/dashboard_server.json", DashboardServerConfig),
+    "database": ("system/database.json", DatabaseConfig),
+    "change_feed": ("system/change_feed.json", ChangeFeedConfig),
+    "dashboards": ("dashboards.json", DashboardsConfig),
+}
+
+
+def _read_json(path: Path) -> Any:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError as error:
+        raise ConfigError(f"Missing config file {path}") from error
+    except json.JSONDecodeError as error:
+        raise ConfigError(f"{path} is not valid JSON: {error}") from error
+
+
+def _load_secrets(info: SecretsConfig, env_file: Path | None) -> Secrets:
+    described = {s.name for s in info.secrets}
+    modeled = set(Secrets.model_fields)
+    if described != modeled:
+        raise ConfigError(
+            "configs/secrets.json and the Secrets model disagree: "
+            f"only in secrets.json {sorted(described - modeled)}, "
+            f"only in the model {sorted(modeled - described)}"
+        )
+    secrets = Secrets(_env_file=env_file)
+    missing = [
+        s.name for s in info.secrets if s.required and not secrets.is_set(s.name)
+    ]
+    if missing:
+        raise ConfigError(f"Required secrets are not set: {', '.join(missing)}")
+    return secrets
+
+
+def load_config(
+    configs_dir: Path = CONFIGS_DIR, env_file: Path | None = ENV_FILE
+) -> AppConfig:
+    """Read and validate every config. Raises ConfigError on any problem."""
+    on_disk = {p.relative_to(configs_dir).as_posix() for p in configs_dir.rglob("*")}
+    on_disk = {p for p in on_disk if (configs_dir / p).is_file()}
+    # Hidden files, such as .DS_Store, are the system's.
+    on_disk = {p for p in on_disk if not Path(p).name.startswith(".")}
+    registered = {name for name, _ in CONFIG_FILES.values()}
+    unregistered = on_disk - registered
+    if unregistered:
+        raise ConfigError(
+            "Files in configs/ without a model in app/core/config.py: "
+            f"{sorted(unregistered)}"
+        )
+    sections: dict[str, Any] = {}
+    for field, (name, model) in CONFIG_FILES.items():
+        try:
+            sections[field] = model.model_validate(_read_json(configs_dir / name))
+        except ValidationError as error:
+            raise ConfigError(f"configs/{name} is invalid:\n{error}") from error
+    secrets = _load_secrets(sections["secrets_info"], env_file)
+    try:
+        return AppConfig(**sections, secrets=secrets)
+    except ValidationError as error:
+        raise ConfigError(f"configs/ disagree with each other:\n{error}") from error

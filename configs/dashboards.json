@@ -1,0 +1,138 @@
+{
+  "description": "The dashboards the menu lists, in this order, each with its views. A view's path is /dashboards/<dashboard id>/<view id>. type is how the view shows its data: timeseries (graphs over time), table (aggregated rows) or logs (one entry per record). entities names the change feed entities a view draws from, as the service's configs/system/analytics_change_feed.json names them, plus telemetry_events for telemetry and historic_users for the frozen daily snapshots.",
+  "dashboards": [
+    {
+      "id": "feedback",
+      "title": "Feedback",
+      "description": "What users write to the team.",
+      "views": [
+        {
+          "id": "feature-requests",
+          "title": "Feature requests",
+          "description": "Feature requests users sent.",
+          "type": "logs",
+          "entities": ["feature_requests"]
+        },
+        {
+          "id": "contact-messages",
+          "title": "Contact messages",
+          "description": "Contact messages, before or after login.",
+          "type": "logs",
+          "entities": ["contact_messages"]
+        }
+      ]
+    },
+    {
+      "id": "users",
+      "title": "Users",
+      "description": "Who uses the app, how often, and what they do.",
+      "views": [
+        {
+          "id": "historic",
+          "title": "Historic data",
+          "description": "The user base at the end of each day, from frozen daily snapshots.",
+          "type": "timeseries",
+          "entities": ["historic_users"]
+        },
+        {
+          "id": "signups-daily",
+          "title": "Signups (daily)",
+          "description": "New users per day.",
+          "type": "timeseries",
+          "entities": ["users"]
+        },
+        {
+          "id": "signups-weekly",
+          "title": "Signups (weekly)",
+          "description": "New users per week.",
+          "type": "timeseries",
+          "entities": ["users"]
+        },
+        {
+          "id": "active-users-daily",
+          "title": "Active users (daily)",
+          "description": "Users with at least one telemetry event per day.",
+          "type": "timeseries",
+          "entities": ["telemetry_events"]
+        },
+        {
+          "id": "active-users-weekly",
+          "title": "Active users (weekly)",
+          "description": "Users with at least one telemetry event per week.",
+          "type": "timeseries",
+          "entities": ["telemetry_events"]
+        },
+        {
+          "id": "retention",
+          "title": "Retention",
+          "description": "Users active in a week who were active the week before.",
+          "type": "timeseries",
+          "entities": ["telemetry_events"]
+        },
+        {
+          "id": "activity-daily",
+          "title": "Activity (daily)",
+          "description": "Telemetry events per day, by event.",
+          "type": "timeseries",
+          "entities": ["telemetry_events"]
+        },
+        {
+          "id": "activity-weekly",
+          "title": "Activity (weekly)",
+          "description": "Telemetry events per week, by event.",
+          "type": "timeseries",
+          "entities": ["telemetry_events"]
+        },
+        {
+          "id": "users-table",
+          "title": "Users table",
+          "description": "Every user with their settings and totals.",
+          "type": "table",
+          "entities": ["users", "artifacts", "session_logs"]
+        },
+        {
+          "id": "telemetry-table",
+          "title": "Telemetry table",
+          "description": "Client and server telemetry events, sliced by event, emitter, screen, client system and any event_data field.",
+          "type": "table",
+          "entities": ["telemetry_events"]
+        },
+        {
+          "id": "sessions",
+          "title": "Sessions",
+          "description": "Finished coach sessions from the Session Log, one entry each.",
+          "type": "logs",
+          "entities": ["session_logs"]
+        }
+      ]
+    },
+    {
+      "id": "agent-calls",
+      "title": "AI agent calls",
+      "description": "Agent calls: performance, logs and A/B tests.",
+      "views": [
+        {
+          "id": "performance",
+          "title": "Agents performance",
+          "description": "Calls, errors, latency and tokens over time, by agent.",
+          "type": "timeseries",
+          "entities": ["agent_calls"]
+        },
+        {
+          "id": "logs",
+          "title": "Agent logs",
+          "description": "Every agent call with its input, model input and output.",
+          "type": "logs",
+          "entities": ["agent_calls"]
+        },
+        {
+          "id": "ab-logs",
+          "title": "A/B agent logs",
+          "description": "Experiment calls: each control call next to its variant calls.",
+          "type": "logs",
+          "entities": ["agent_calls"]
+        }
+      ]
+    }
+  ]
+}
