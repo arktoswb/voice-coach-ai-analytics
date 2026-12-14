@@ -53,10 +53,10 @@ export class ApiError extends Error {
   }
 }
 
-export async function getJson<T>(path: string): Promise<T> {
+export async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(`/api${path}`, { cache: "no-store" });
+    response = await fetch(`/api${path}`, { cache: "no-store", signal });
   } catch {
     throw new ApiError("The backend is not reachable. Start it with uv run dev.", null);
   }
