@@ -4,7 +4,7 @@ Where files go in this repo, including folders that do not exist yet. Do not cre
 
 `CLAUDE.md` tells each session: read this file first, then `configs/versions.json`.
 
-This repo is the analytics service. It has a backend with its own DB and a web dashboard. It never reads the service's DB: it reads the service's change feed and snapshot over HTTP, as `integration_docs/API_ANALYTICS.md` in the service repo describes, and keeps its own copy. The service owns `integration_docs/`; this repo reads them there and keeps no copy.
+This repo is the analytics service. It has a backend with its own DB and a web dashboard. It never reads the service's DB: it reads the service's change feed and snapshot over HTTP, as `integration_docs/API_ANALYTICS.md` in the service repo describes, and keeps the analytics data its dashboard views use. It does not mirror the service's entities: it stores only the fields the views use, and the metrics loaders shape them for each view when it is queried. The service owns `integration_docs/`; this repo reads them there and keeps no copy.
 
 ## Layout
 
@@ -24,27 +24,30 @@ This repo is the analytics service. It has a backend with its own DB and a web d
     - `server.json`. Backend host, port, log format, CORS.
     - `dashboard_server.json`. Host and port of the Next.js dashboard.
     - `database.json`. DB URL. A SQLite file in `data/`.
-    - `change_feed.json`. The service this repo reads: its URL, the service API version this repo is built against, the version headers, the analytics key header and secret, the refresh interval, and how many changes or snapshot rows to ask for in one request (`page.limit`).
-  - `historic.json`. Which daily snapshots to freeze and from which date.
+    - `change_feed.json`. The service this repo reads: its URL and feed paths, the service API version this repo is built against, the version headers, the analytics key header and secret, the error codes that start a rebuild, the refresh interval, whether the timer pulls, the log level of a failed pull, and how many changes or snapshot rows to ask for in one request (`page.limit`).
+  - `entities.json`. Opt-in: by entity, the payload fields this repo stores, each used by a view; any other field is skipped. Also the entity of the service's users, and what happens to the rows that name a user when the user is deleted: removed, or kept without the user, as the service does.
+  - `historic.json`. Historic Data: the date the daily counts start, and each metric: its entity, time field, kind of count (total, in the day, distinct values in the day) and optional group.
 - `data/`. Local SQLite DB file. Gitignored, created on first run.
 - `app/`. Backend source code: boilerplate that implements the configs.
   - `main.py`. `create_app()` and the `serve` entry point (backend alone).
   - `dev.py`. The `dev` entry point: starts the backend and the dashboard on their configured ports, passes the backend URL to the dashboard as `BACKEND_URL`, stops both together.
   - `core/`. Config loader (`config.py`), shared dependencies (`deps.py`), error answers (`errors.py`), DB setup and migration runner (`database.py`).
   - `routers/`. Endpoints for the dashboard, one file per domain. Thin: parse, call a service, answer.
-    - `health.py`, `status.py` (the service's reachability, key, feed checkpoint), `dashboards.py` (the dashboard list).
+    - `health.py`, `status.py` (the service's reachability, key, feed checkpoint, last pull and its error), `feed.py` (`POST /feed/pull`: pull now), `dashboards.py` (the dashboard list).
     - `analytics/`. One router per entity: table, logs, time series and metrics endpoints, built by one shared factory.
     - `schemas.py`. Request and response models shared by several routers. A model used by one router stays in its file.
   - `services/`. Business logic, one folder per domain.
-    - `source_service/`. The HTTP client of the service (`client.py`): base URL, version headers, analytics key.
-    - `change_feed/`. The reader loop that reads changes after the checkpoint, applies them and acknowledges them every refresh interval (`reader.py`), applying one change to the DB (`apply.py`), and rebuilding from the snapshot after a `410` or on a new DB (`rebuild.py`).
-    - `historic/`. Daily snapshots, frozen once the day ends and never recomputed.
+    - `source_service/`. The HTTP client of the service (`client.py`): base URL, version headers, analytics key, the feed, acknowledge and snapshot calls and their answers. The only code that calls the service. It never writes the service's data.
+    - `change_feed/`. The reader (`reader.py`): one pull at a time, from the timer every refresh interval or from `POST /feed/pull`. It reads the changes after the checkpoint, applies them and saves the new checkpoint in one transaction, acknowledges them, and stores the time of the pull. Applying one change or snapshot row, idempotently, with the user delete rules (`apply.py`). Rebuilding from the snapshot in one transaction on a new DB or after a `410` or `409` (`rebuild.py`). The tables of the entities and the check of the entities config (`entities.py`).
+    - `historic/`. Historic Data (`freeze.py`): after each pull, anonymous counts per day for each metric of the historic config, frozen once the day ends and never recomputed, so they survive deletions.
     - `metrics/`. Canonical metrics entries and the table, logs and time series transforms, rewritten for this repo from the reference code. One loader per entity turns DB rows into entries (`loaders/`).
   - `models/`. DB models, one file per domain. `__init__.py` imports them all, so the migrations see every table.
-    - `feed_state.py`. The reader's checkpoint: the sequence of the last change applied.
-    - The copies of the service's entities, one table each, keyed by `entity_id`, with the payload fields. Telemetry events, one row per `event_id`. Historic snapshots.
+    - `feed_state.py`. The reader's checkpoint: the sequence of the last change applied, the last rebuild's `snapshot_through`, and the times of the last rebuild and the last pull.
+    - `user.py`, `artifact.py`, `session_log.py`, `feedback.py` (feature requests, contact messages), `agent_call.py`. The analytics data of the feed's entities, one table each named as the entity, keyed by `entity_id`, with the fields `stored` in `configs/entities.json` lists as columns. To keep a new field, list it, add its column in a migration, and rebuild from the snapshot.
+    - `telemetry_event.py`. Telemetry events, one row per `event_id`. Kept only here.
+    - `historic.py`. Historic Data: the frozen days and their counts per metric and group.
 - `migrations/`. Alembic migrations, starting from one clean initial migration in `versions/`. The app runs them to the latest at startup. Write a new one with `uv run alembic revision --autogenerate -m "..."`, then read and tidy it.
-- `tests/`. Backend unit and API tests (pytest), mirroring `app/`. The service is faked with an `httpx2.MockTransport`; tests never call a real service.
+- `tests/`. Backend unit and API tests (pytest), mirroring `app/`. The service is faked with an `httpx2.MockTransport`; tests never call a real service. `services/fake_feed.py` fakes the service's change feed and snapshot.
 - `scripts/`
   - `user_data_migration/`. Rewrite stored data when the service's entities or telemetry change, matching the service's own migration scripts.
   - `reports/`.

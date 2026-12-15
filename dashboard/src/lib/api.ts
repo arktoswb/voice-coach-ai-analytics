@@ -41,6 +41,9 @@ export type StatusResponse = {
     refresh_interval_seconds: number;
     last_sequence: number | null;
     updated_at: string | null;
+    last_pull_at: string | null;
+    rebuilt_at: string | null;
+    last_error: string | null;
   };
 };
 

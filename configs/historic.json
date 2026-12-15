@@ -1,0 +1,22 @@
+{
+  "description": "Historic Data: anonymous counts per day, frozen once the day is over and never recomputed, so charts keep their past when users or rows are deleted later. After each successful pull, every UTC day from start_date through yesterday not yet frozen is counted from the current data and frozen. Each metric counts rows of one entity by time_field: total counts the rows from before the day's end, in_period the rows within the day, distinct the different values of distinct_field within the day. group_by splits a count by the values of one field; a row without a value counts under missing_group. Counts never name a user: group_by must be a field with few values, such as a status, and never the user field. distinct_field may be the user field, since only the number of users is kept.",
+  "start_date": "2026-12-01",
+  "missing_group": "none",
+  "metrics": [
+    {"id": "users_total", "description": "Users", "entity": "users", "time_field": "created_at", "count": "total"},
+    {"id": "users_new", "description": "New users", "entity": "users", "time_field": "created_at", "count": "in_period"},
+    {"id": "users_by_theme", "description": "Users by theme", "entity": "users", "time_field": "created_at", "count": "total", "group_by": "theme"},
+    {"id": "users_by_voice", "description": "Users by voice", "entity": "users", "time_field": "created_at", "count": "total", "group_by": "voice_id"},
+    {"id": "artifacts_total", "description": "Artifacts", "entity": "artifacts", "time_field": "created_at", "count": "total"},
+    {"id": "artifacts_new", "description": "New artifacts", "entity": "artifacts", "time_field": "created_at", "count": "in_period"},
+    {"id": "sessions", "description": "Sessions logged", "entity": "session_logs", "time_field": "created_at", "count": "in_period"},
+    {"id": "session_users", "description": "Users who logged a session", "entity": "session_logs", "time_field": "created_at", "count": "distinct", "distinct_field": "user_id"},
+    {"id": "feature_requests", "description": "Feature requests", "entity": "feature_requests", "time_field": "created_at", "count": "in_period"},
+    {"id": "contact_messages", "description": "Contact messages", "entity": "contact_messages", "time_field": "created_at", "count": "in_period"},
+    {"id": "agent_calls_by_agent", "description": "Agent calls by agent", "entity": "agent_calls", "time_field": "created_at", "count": "in_period", "group_by": "agent"},
+    {"id": "agent_calls_by_status", "description": "Agent calls by status", "entity": "agent_calls", "time_field": "created_at", "count": "in_period", "group_by": "status"},
+    {"id": "events_by_name", "description": "Telemetry events by name", "entity": "telemetry_events", "time_field": "time_server", "count": "in_period", "group_by": "event"},
+    {"id": "active_users", "description": "Users with a telemetry event", "entity": "telemetry_events", "time_field": "time_server", "count": "distinct", "distinct_field": "user_id"},
+    {"id": "active_sessions", "description": "Visits with a telemetry event", "entity": "telemetry_events", "time_field": "time_server", "count": "distinct", "distinct_field": "session_id"}
+  ]
+}

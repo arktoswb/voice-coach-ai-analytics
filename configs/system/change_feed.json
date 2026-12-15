@@ -1,5 +1,5 @@
 {
-  "description": "How the backend reads the service's change feed (integration_docs/API_ANALYTICS.md in the service repo). Every refresh_interval_seconds it reads the changes after its checkpoint, applies them to its DB and acknowledges them. Calls send the key from key_secret in key_header, and the version headers every client of the service sends.",
+  "description": "How the backend reads the service's change feed (integration_docs/API_ANALYTICS.md in the service repo). Every refresh_interval_seconds it pulls: reads the changes after its checkpoint, applies them to its DB with the new checkpoint in one transaction, and acknowledges them, while has_more. A new DB, or an answer with one of rebuild_error_codes, rebuilds the analytics data from the snapshot first. Calls send the key from key_secret in key_header, and the version headers every client of the service sends.",
   "source_service": {
     "description": "The service this repo reads. api_version is the service API version this repo is built against, sent as X-API-Version.",
     "url": "http://127.0.0.1:8000",
@@ -7,11 +7,30 @@
     "requested_api_version_header": "X-API-Version",
     "client_version_header": "X-Client-Version",
     "health_path": "/health",
-    "request_timeout_seconds": 10
+    "request_timeout_seconds": 10,
+    "paths": {
+      "description": "The service's change feed endpoints. {entity} is replaced by the entity's name.",
+      "changes": "/analytics/changes",
+      "acknowledge": "/analytics/changes/acknowledge",
+      "snapshot": "/analytics/snapshot",
+      "snapshot_entity": "/analytics/snapshot/{entity}"
+    }
   },
   "key_header": "X-Analytics-Key",
   "key_secret": "ANALYTICS_API_KEY",
+  "rebuild_error_codes": {
+    "description": "Error codes of GET /analytics/changes after which the reader rebuilds from the snapshot: it fell behind, or its checkpoint is past the service's latest change.",
+    "codes": [
+      "change_feed_fell_behind",
+      "change_feed_sequence_ahead"
+    ]
+  },
   "refresh_interval_seconds": 600,
+  "pull": {
+    "description": "on_timer: pull every refresh_interval_seconds, starting when the backend starts. POST /feed/pull pulls now either way. failed_log_level: the level of the log line when a pull fails for an expected reason, such as the service being down or the key not set.",
+    "on_timer": true,
+    "failed_log_level": "WARNING"
+  },
   "page": {
     "description": "limit: sent as the limit query parameter of GET /analytics/changes and GET /analytics/snapshot/{entity}, so the most changes or snapshot rows the service returns in one answer. The reader asks again while has_more. Must not be more than page.max_size in the service's configs/system/analytics_change_feed.json, or the service answers 422.",
     "limit": 500

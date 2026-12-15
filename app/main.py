@@ -1,3 +1,5 @@
+import asyncio
+import contextlib
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -8,7 +10,10 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import AppConfig, load_config
 from app.core.database import make_engine, make_session_factory, upgrade
-from app.routers import dashboards, health, status
+from app.routers import dashboards, feed, health, status
+from app.services.change_feed import entities
+from app.services.change_feed.reader import Reader
+from app.services.historic import freeze
 from app.services.source_service.client import SourceService
 
 
@@ -20,6 +25,8 @@ def create_app(
     calls the service over the network unless a transport is given.
     The DB is migrated to the latest schema when the app starts, not here."""
     config = config or load_config()
+    entities.check_config(config)
+    freeze.check_config(config)
     # Does nothing when logging is already set up, as under pytest.
     logging.basicConfig(level=logging.INFO, format=config.server.log_format)
 
@@ -28,7 +35,16 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         upgrade(engine)
+        reader: Reader = app.state.reader
+        timer = None
+        if config.change_feed.pull.on_timer:
+            timer = asyncio.create_task(reader.run_timer())
         yield
+        if timer is not None:
+            timer.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await timer
+        await asyncio.to_thread(reader.stop)
         app.state.source_service.close()
         engine.dispose()
 
@@ -40,6 +56,9 @@ def create_app(
     app.state.config = config
     app.state.session_factory = make_session_factory(engine)
     app.state.source_service = SourceService(config, source_transport)
+    app.state.reader = Reader(
+        config, app.state.session_factory, app.state.source_service
+    )
 
     app.add_middleware(
         CORSMiddleware,
@@ -51,6 +70,7 @@ def create_app(
 
     app.include_router(health.router, tags=["health"])
     app.include_router(status.router, tags=["status"])
+    app.include_router(feed.router, tags=["feed"])
     app.include_router(dashboards.router, tags=["dashboards"])
     return app
 

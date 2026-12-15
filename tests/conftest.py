@@ -22,13 +22,17 @@ def configs_copy(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def config(tmp_path: Path, configs_copy: Path) -> AppConfig:
-    """The repo's configs, without reading the developer's .env, and with the
-    DB in a temp folder, so tests never write to data/."""
+    """The repo's configs, without reading the developer's .env, with the DB
+    in a temp folder, so tests never write to data/, and without the pull
+    timer, so tests pull when they choose."""
     base = load_config(configs_copy, env_file=None)
     database = base.database.model_copy(
         update={"url": f"sqlite:///{tmp_path / 'test.db'}"}
     )
-    return base.model_copy(update={"database": database})
+    feed = base.change_feed
+    pull = feed.pull.model_copy(update={"on_timer": False})
+    change_feed = feed.model_copy(update={"pull": pull})
+    return base.model_copy(update={"database": database, "change_feed": change_feed})
 
 
 @pytest.fixture
