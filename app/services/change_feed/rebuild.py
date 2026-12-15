@@ -38,7 +38,9 @@ def rebuild(
     read the feed after the snapshot's deleted_through. Does not commit.
     check_stop is called between pages and raises to stop."""
     start = source.snapshot()
-    unknown = sorted(set(start.entities) - set(SNAPSHOT_MODELS))
+    names = config.entities
+    entities = [names.entity_of_feed(name) for name in start.entities]
+    unknown = sorted(set(entities) - set(SNAPSHOT_MODELS))
     if unknown:
         raise ChangeError(
             f"The snapshot has entities this repo has no table for: {unknown}"
@@ -47,11 +49,11 @@ def rebuild(
     for model in SNAPSHOT_MODELS.values():
         db.execute(delete(model))
     rows = 0
-    for entity in start.entities:
+    for entity in entities:
         after_id = 0
         while True:
             check_stop()
-            page = source.snapshot_page(entity, after_id)
+            page = source.snapshot_page(names.feed_name(entity), after_id)
             for row in page.rows:
                 upsert(db, config, entity, row.entity_id, row.payload)
             rows += len(page.rows)

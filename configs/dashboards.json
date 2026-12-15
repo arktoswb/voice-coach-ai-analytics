@@ -88,7 +88,7 @@
           "title": "Users table",
           "description": "Every user with their settings and totals.",
           "type": "table",
-          "entities": ["users", "artifacts", "session_logs"]
+          "entities": ["users", "artifacts", "coach_session_logs"]
         },
         {
           "id": "telemetry-table",
@@ -98,11 +98,11 @@
           "entities": ["telemetry_events"]
         },
         {
-          "id": "sessions",
-          "title": "Sessions",
-          "description": "Finished coach sessions from the Session Log, one entry each.",
+          "id": "coach-sessions",
+          "title": "Coach sessions",
+          "description": "Finished coach sessions from the coach Session Log, one entry each.",
           "type": "logs",
-          "entities": ["session_logs"]
+          "entities": ["coach_session_logs"]
         }
       ]
     },

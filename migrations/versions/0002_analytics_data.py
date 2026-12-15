@@ -54,7 +54,7 @@ def upgrade() -> None:
     _index("artifacts", "user_id", "created_at")
 
     op.create_table(
-        "session_logs",
+        "coach_session_logs",
         sa.Column("entity_id", sa.String(), primary_key=True),
         sa.Column("user_id", sa.Integer(), nullable=False),
         sa.Column("created_at", UTCDateTime(), nullable=False),
@@ -64,7 +64,7 @@ def upgrade() -> None:
         sa.Column("duration_seconds", sa.Integer(), nullable=False),
         sa.Column("steps", sa.JSON(), nullable=False),
     )
-    _index("session_logs", "user_id", "created_at")
+    _index("coach_session_logs", "user_id", "created_at")
 
     op.create_table(
         "feature_requests",
@@ -159,7 +159,7 @@ def downgrade() -> None:
         "agent_calls",
         "contact_messages",
         "feature_requests",
-        "session_logs",
+        "coach_session_logs",
         "artifacts",
         "users",
     ):

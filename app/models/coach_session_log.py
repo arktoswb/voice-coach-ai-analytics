@@ -7,11 +7,13 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.core.database import Base, UTCDateTime
 
 
-class SessionLog(Base):
-    """A finished coach session from a user's Session Log, for the sessions
-    log and the users table."""
+class CoachSessionLog(Base):
+    """A finished coach session from a user's coach Session Log, for the coach
+    sessions log and the users table. Not a telemetry session, which is one
+    visit of a client: see TelemetryEvent.session_id. The service names this
+    entity session_logs in its feed."""
 
-    __tablename__ = "session_logs"
+    __tablename__ = "coach_session_logs"
 
     entity_id: Mapped[str] = mapped_column(String, primary_key=True)
     user_id: Mapped[int] = mapped_column(Integer, index=True)

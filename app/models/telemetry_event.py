@@ -22,6 +22,8 @@ class TelemetryEvent(Base):
     # since a datetime column would drop the offset.
     time_user: Mapped[str | None] = mapped_column(String)
     user_id: Mapped[str | None] = mapped_column(String, index=True)
+    # The telemetry session: one visit of a client, as TELEMETRY.md defines
+    # it. Not a coach session, which is a CoachSessionLog.
     session_id: Mapped[str | None] = mapped_column(String, index=True)
     client_system: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     client_version: Mapped[str | None] = mapped_column(String)

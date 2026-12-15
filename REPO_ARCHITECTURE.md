@@ -25,7 +25,7 @@ This repo is the analytics service. It has a backend with its own DB and a web d
     - `dashboard_server.json`. Host and port of the Next.js dashboard.
     - `database.json`. DB URL. A SQLite file in `data/`.
     - `change_feed.json`. The service this repo reads: its URL and feed paths, the service API version this repo is built against, the version headers, the analytics key header and secret, the error codes that start a rebuild, the refresh interval, whether the timer pulls, the log level of a failed pull, and how many changes or snapshot rows to ask for in one request (`page.limit`).
-  - `entities.json`. Opt-in: by entity, the payload fields this repo stores, each used by a view; any other field is skipped. Also the entity of the service's users, and what happens to the rows that name a user when the user is deleted: removed, or kept without the user, as the service does.
+  - `entities.json`. The names here of entities the feed names otherwise. Opt-in: by entity, the payload fields this repo stores, each used by a view; any other field is skipped. Also the entity of the service's users, and what happens to the rows that name a user when the user is deleted: removed, or kept without the user, as the service does.
   - `historic.json`. Historic Data: the date the daily counts start, and each metric: its entity, time field, kind of count (total, in the day, distinct values in the day) and optional group.
 - `data/`. Local SQLite DB file. Gitignored, created on first run.
 - `app/`. Backend source code: boilerplate that implements the configs.
@@ -43,7 +43,7 @@ This repo is the analytics service. It has a backend with its own DB and a web d
     - `metrics/`. Canonical metrics entries and the table, logs and time series transforms, rewritten for this repo from the reference code. One loader per entity turns DB rows into entries (`loaders/`).
   - `models/`. DB models, one file per domain. `__init__.py` imports them all, so the migrations see every table.
     - `feed_state.py`. The reader's checkpoint: the sequence of the last change applied, the last rebuild's `snapshot_through`, and the times of the last rebuild and the last pull.
-    - `user.py`, `artifact.py`, `session_log.py`, `feedback.py` (feature requests, contact messages), `agent_call.py`. The analytics data of the feed's entities, one table each named as the entity, keyed by `entity_id`, with the fields `stored` in `configs/entities.json` lists as columns. To keep a new field, list it, add its column in a migration, and rebuild from the snapshot.
+    - `user.py`, `artifact.py`, `coach_session_log.py`, `feedback.py` (feature requests, contact messages), `agent_call.py`. The analytics data of the feed's entities, one table each named as the entity here: the feed's name, unless `feed_names` in `configs/entities.json` gives another, as for `coach_session_logs` (the feed's `session_logs`), keyed by `entity_id`, with the fields `stored` in `configs/entities.json` lists as columns. To keep a new field, list it, add its column in a migration, and rebuild from the snapshot.
     - `telemetry_event.py`. Telemetry events, one row per `event_id`. Kept only here.
     - `historic.py`. Historic Data: the frozen days and their counts per metric and group.
 - `migrations/`. Alembic migrations, starting from one clean initial migration in `versions/`. The app runs them to the latest at startup. Write a new one with `uv run alembic revision --autogenerate -m "..."`, then read and tidy it.

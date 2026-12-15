@@ -274,6 +274,9 @@ class UserDeleteRule(_Model):
 
 class EntitiesConfig(_Model):
     description: str
+    # By the name of an entity here, its name in the service's feed, when the
+    # two differ.
+    feed_names: dict[str, str]
     # By entity, the payload fields this repo keeps. Any other is skipped.
     stored: dict[str, list[str]]
     # The entity of the service's users.
@@ -289,7 +292,20 @@ class EntitiesConfig(_Model):
             raise ValueError(f"users names no entity of stored: {self.users}")
         if self.users in {r.entity for r in self.user_delete}:
             raise ValueError("user_delete cannot name the users entity")
+        unknown = sorted(set(self.feed_names) - set(self.stored))
+        if unknown:
+            raise ValueError(f"feed_names: no entity {unknown} in stored")
+        _check_unique([self.feed_name(e) for e in self.stored], "feed name")
         return self
+
+    def feed_name(self, entity: str) -> str:
+        """The service's name in the feed of the entity named so here."""
+        return self.feed_names.get(entity, entity)
+
+    def entity_of_feed(self, name: str) -> str:
+        """The name here of the entity the service's feed names so."""
+        found = [e for e, n in self.feed_names.items() if n == name]
+        return found[0] if found else name
 
 
 # configs/historic.json

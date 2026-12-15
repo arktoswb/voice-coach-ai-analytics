@@ -19,10 +19,10 @@ from app.main import create_app
 from app.models import (
     AgentCall,
     Artifact,
+    CoachSessionLog,
     ContactMessage,
     FeatureRequest,
     FeedState,
-    SessionLog,
     TelemetryEvent,
     User,
 )
@@ -120,7 +120,7 @@ def test_changes_are_applied_saved_and_acknowledged(
     with db_of(app) as db:
         users = db.scalars(select(User)).all()
         assert [(u.entity_id, u.name) for u in users] == [("1", "Ann")]
-        logged = db.get(SessionLog, "5")
+        logged = db.get(CoachSessionLog, "5")
         assert logged is not None
         assert logged.steps == [{"text": "Breathe", "seconds": 30}]
         assert logged.started_at.tzinfo is not None
@@ -202,7 +202,7 @@ def test_a_deleted_users_rows_are_removed(app: FastAPI, feed: FakeFeed) -> None:
     with db_of(app) as db:
         assert db.get(User, "1") is None
         assert db.scalars(select(Artifact.user_id)).all() == [2]
-        assert db.scalars(select(SessionLog.user_id)).all() == [2]
+        assert db.scalars(select(CoachSessionLog.user_id)).all() == [2]
         assert db.scalars(select(TelemetryEvent.user_id)).all() == ["2"]
         # Kept without the user, as the service keeps them.
         for model in (FeatureRequest, ContactMessage, AgentCall):

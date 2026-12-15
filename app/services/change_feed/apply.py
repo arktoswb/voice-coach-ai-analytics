@@ -143,28 +143,29 @@ def apply_change(
     skipped; a user delete among them still removes the user's events, which
     the snapshot does not hold."""
     where = f"change {change.sequence}"
+    entity = config.entities.entity_of_feed(change.entity)
     try:
         operation = Operation(change.operation)
     except ValueError as error:
         raise ChangeError(f"{where}: unknown operation {change.operation}") from error
-    model_of(change.entity)
+    model_of(entity)
     if operation is Operation.TELEMETRY_EVENT:
         if change.payload is None:
             raise ChangeError(f"{where}: an event without a payload")
-        store_event(db, config, change.entity, change.entity_id, change.payload)
+        store_event(db, config, entity, change.entity_id, change.payload)
         return
-    if not has_snapshot(change.entity):
-        raise ChangeError(f"{where}: {change.entity} only has events")
+    if not has_snapshot(entity):
+        raise ChangeError(f"{where}: {entity} only has events")
     if change.sequence <= snapshot_through:
-        if operation is Operation.DELETE and change.entity == config.entities.users:
+        if operation is Operation.DELETE and entity == config.entities.users:
             delete_user_rows(db, config, change.entity_id, events_only=True)
         return
     if operation is Operation.DELETE:
-        remove(db, config, change.entity, change.entity_id)
+        remove(db, config, entity, change.entity_id)
         return
     if change.payload is None:
         raise ChangeError(f"{where}: an upsert without a payload")
-    upsert(db, config, change.entity, change.entity_id, change.payload)
+    upsert(db, config, entity, change.entity_id, change.payload)
 
 
 def user_ids_with_times(db: Session, config: AppConfig) -> dict[str, datetime]:

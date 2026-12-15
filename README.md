@@ -4,7 +4,7 @@ Analytics for the Voice Coach AI service: a backend with its own DB that reads t
 
 Work in progress. Today it has:
 
-- The feed reader. Every refresh interval, or on `POST /feed/pull`, the backend reads the service's change feed into the analytics data its dashboard views use: users, artifacts, Session Log, feature requests, contact messages, agent calls and telemetry events, each with only the fields the views need, and acknowledges the changes. A new DB, or a reader that fell behind, rebuilds from the service's snapshot. Deleting a user here removes their rows, as the service does.
+- The feed reader. Every refresh interval, or on `POST /feed/pull`, the backend reads the service's change feed into the analytics data its dashboard views use: users, artifacts, the coach Session Log, feature requests, contact messages, agent calls and telemetry events, each with only the fields the views need, and acknowledges the changes. A new DB, or a reader that fell behind, rebuilds from the service's snapshot. Deleting a user here removes their rows, as the service does.
 - Historic Data: anonymous counts per day, frozen once the day is over, so charts keep their past after deletions.
 - `GET /status`: the service's reachability, the feed checkpoint and the last pull.
 - A dashboard with a menu of the configured dashboards. The dashboard views come next.

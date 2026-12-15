@@ -96,7 +96,9 @@ class FakeFeed:
                 json={
                     "snapshot_through": self.sequence,
                     "deleted_through": self.deleted_through,
-                    "entities": list(SNAPSHOT_MODELS),
+                    "entities": [
+                        self.config.entities.feed_name(e) for e in SNAPSHOT_MODELS
+                    ],
                 },
             )
         prefix = paths.snapshot_entity.replace("{entity}", "")
