@@ -476,18 +476,6 @@ class MetricsConfig(_Model):
     agent_calls: AgentCallEntries
 
 
-# configs/system/viewer_session.json
-
-
-class ViewerSessionConfig(_Model):
-    description: str
-    cookie_name: str
-    # Bytes of randomness in a session id.
-    id_bytes: int = Field(ge=16)
-    max_age_days: int = Field(ge=1)
-    max_state_bytes: int = Field(ge=1)
-
-
 # configs/dashboards.json
 
 
@@ -635,7 +623,6 @@ class AppConfig(_Model):
     entities: EntitiesConfig
     historic: HistoricConfig
     metrics: MetricsConfig
-    viewer_session: ViewerSessionConfig
     dashboards: DashboardsConfig
     secrets: Secrets
 
@@ -677,7 +664,6 @@ CONFIG_FILES: dict[str, tuple[str, type[BaseModel]]] = {
     "entities": ("entities.json", EntitiesConfig),
     "historic": ("historic.json", HistoricConfig),
     "metrics": ("metrics.json", MetricsConfig),
-    "viewer_session": ("system/viewer_session.json", ViewerSessionConfig),
     "dashboards": ("dashboards.json", DashboardsConfig),
 }
 

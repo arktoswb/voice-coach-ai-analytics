@@ -9,7 +9,6 @@ Work in progress. Today it has:
 - `GET /status`: the service's reachability, the feed checkpoint and the last pull.
 - Metrics endpoints for each entity (users, telemetry events, agent calls, feature requests, contact messages, Historic Data) under `/analytics/<entity>/`: a table sliced into rows, the same table as CSV, the entity's fields, logs one by one or grouped, one log entry with its details, and time series by day or week.
 - Dashboard views defined in `configs/dashboards.json`: the entity, columns, slices or groups, default filters, and for time series the graphs and their lines. `POST /dashboards/<dashboard>/views/<view>/series` answers all graphs of a time series view. Agent calls have A/B logs, a control call next to its variant calls, and A/B results by experiment and variant.
-- A viewer session per browser (`GET` and `PUT /session`), kept in the DB by a cookie, holding the open view and its filters, so a refresh returns to them.
 - A dashboard with a menu of the configured dashboards. The views themselves come next.
 
 Built for small data. Each entity's entries are loaded whole into memory, and every request computes over all of them in Python. Entries and answers stay in memory until the next pull that changes the data, so repeated requests answer at once, but expect views to slow down once an entity holds thousands of entries. A real product would aggregate in the DB or send events to a third-party analytics tool.

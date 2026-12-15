@@ -25,8 +25,7 @@
         "Historic Data: anonymous counts per day from configs/historic.json, frozen so they survive deletions, grouped only by fields declared groupable.",
         "Metrics core rewritten from Near AI's metrics_core (MIT), with loaders for users, telemetry events, agent calls, feedback and Historic Data, built for small data.",
         "Per entity under /analytics/<entity>/: table, table CSV, schema, logs, log entry and time series. Answers kept in memory until a pull changes the data.",
-        "configs/dashboards.json views name their entity, columns, slices or groups and default filters; timeseries views their graphs, served by POST /dashboards/<d>/views/<v>/series. A/B logs and A/B results of agent calls.",
-        "Viewer sessions: GET and PUT /session keep each browser's open view and filters in the DB, by cookie."
+        "configs/dashboards.json views name their entity, columns, slices or groups and default filters; timeseries views their graphs, served by POST /dashboards/<d>/views/<v>/series. A/B logs and A/B results of agent calls."
       ],
       "compatibility": "In development: no compatibility promised yet."
     }

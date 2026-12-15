@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import AppConfig, load_config
 from app.core.database import make_engine, make_session_factory, upgrade
-from app.routers import dashboards, feed, health, session, status
+from app.routers import dashboards, feed, health, status
 from app.routers.analytics.factory import make_router
 from app.services.change_feed import entities
 from app.services.change_feed.reader import Reader
@@ -80,7 +80,6 @@ def create_app(
     app.include_router(status.router, tags=["status"])
     app.include_router(feed.router, tags=["feed"])
     app.include_router(dashboards.router, tags=["dashboards"])
-    app.include_router(session.router, tags=["session"])
     for entity in config.metrics.entities:
         app.include_router(make_router(entity))
     return app

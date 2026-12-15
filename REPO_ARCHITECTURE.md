@@ -24,7 +24,6 @@ This repo is the analytics service. It has a backend with its own DB and a web d
   - `system/`
     - `server.json`. Backend host, port, log format, CORS.
     - `dashboard_server.json`. Host and port of the Next.js dashboard.
-    - `viewer_session.json`. The viewer session cookie, how long an unused session lives, and the largest state it holds.
     - `database.json`. DB URL. A SQLite file in `data/`.
     - `change_feed.json`. The service this repo reads: its URL and feed paths, the service API version this repo is built against, the version headers, the analytics key header and secret, the error codes that start a rebuild, the refresh interval, whether the timer pulls, the log level of a failed pull, and how many changes or snapshot rows to ask for in one request (`page.limit`).
   - `entities.json`. The names here of entities the feed names otherwise. Opt-in: by entity, the payload fields this repo stores, each used by a view; any other field is skipped. Also the entity of the service's users, and what happens to the rows that name a user when the user is deleted: removed, or kept without the user, as the service does.
@@ -35,7 +34,7 @@ This repo is the analytics service. It has a backend with its own DB and a web d
   - `dev.py`. The `dev` entry point: starts the backend and the dashboard on their configured ports, passes the backend URL to the dashboard as `BACKEND_URL`, stops both together.
   - `core/`. Config loader (`config.py`), shared dependencies (`deps.py`), error answers (`errors.py`), DB setup and migration runner (`database.py`).
   - `routers/`. Endpoints for the dashboard, one file per domain. Thin: parse, call a service, answer.
-    - `health.py`, `status.py` (the service's reachability, key, feed checkpoint, last pull and its error), `feed.py` (`POST /feed/pull`: pull now), `dashboards.py` (the dashboard list, and the series of a timeseries view), `session.py` (the viewer session).
+    - `health.py`, `status.py` (the service's reachability, key, feed checkpoint, last pull and its error), `feed.py` (`POST /feed/pull`: pull now), `dashboards.py` (the dashboard list, and the series of a timeseries view). The backend keeps no viewer state: the dashboard keeps it in the URL.
     - `analytics/`. One router per metrics entity under `/analytics/<entity>/`: table, table CSV, schema, logs, log entry and time series, built by `make_router` in `factory.py`.
     - `schemas.py`. Request and response models shared by several routers. A model used by one router stays in its file.
   - `services/`. Business logic, one folder per domain.
@@ -43,20 +42,18 @@ This repo is the analytics service. It has a backend with its own DB and a web d
     - `change_feed/`. The reader (`reader.py`): one pull at a time, from the timer every refresh interval or from `POST /feed/pull`. It reads the changes after the checkpoint, applies them and saves the new checkpoint in one transaction, acknowledges them, and stores the time of the pull. Applying one change or snapshot row, idempotently, with the user delete rules (`apply.py`). Rebuilding from the snapshot in one transaction on a new DB or after a `410` or `409` (`rebuild.py`). The tables of the entities and the check of the entities config (`entities.py`).
     - `historic/`. Historic Data (`freeze.py`): after each pull, anonymous counts per day for each metric of the historic config, frozen once the day ends and never recomputed, so they survive deletions.
     - `metrics/`. Entries (`entry.py`), conditions for filters and slices (`conditions.py`), grouping and summaries (`aggregate.py`), and the table, logs and time series built from them (`table.py`, `logs.py`, `timeseries.py`), rewritten from Near AI's `metrics_core` under its MIT notice (`LICENSE`). One loader per entity turns DB rows into entries (`loaders/`). The store keeps entries and answers in memory until a pull changes the data (`store.py`). The answers the routers give (`views.py`). Built for small data, as `__init__.py` says.
-    - `viewer_session/`. Viewer sessions (`sessions.py`): the state a browser keeps on the server, by a random id in a cookie.
   - `models/`. DB models, one file per domain. `__init__.py` imports them all, so the migrations see every table.
     - `feed_state.py`. The reader's checkpoint: the sequence of the last change applied, the last rebuild's `snapshot_through`, and the times of the last rebuild and the last pull.
     - `user.py`, `artifact.py`, `coach_session_log.py`, `feedback.py` (feature requests, contact messages), `agent_call.py`. The analytics data of the feed's entities, one table each named as the entity here: the feed's name, unless `feed_names` in `configs/entities.json` gives another, as for `coach_session_logs` (the feed's `session_logs`), keyed by `entity_id`, with the fields `stored` in `configs/entities.json` lists as columns. To keep a new field, list it, add its column in a migration, and rebuild from the snapshot.
     - `telemetry_event.py`. Telemetry events, one row per `event_id`. Kept only here.
     - `historic.py`. Historic Data: the frozen days and their counts per metric and group.
-    - `viewer_session.py`. Viewer sessions: the open view and filters of each browser.
 - `migrations/`. Alembic migrations, starting from one clean initial migration in `versions/`. The app runs them to the latest at startup. Write a new one with `uv run alembic revision --autogenerate -m "..."`, then read and tidy it.
 - `tests/`. Backend unit and API tests (pytest), mirroring `app/`. The service is faked with an `httpx2.MockTransport`; tests never call a real service. `services/fake_feed.py` fakes the service's change feed and snapshot.
 - `scripts/`
   - `user_data_migration/`. Rewrite stored data when the service's entities or telemetry change, matching the service's own migration scripts.
   - `reports/`.
 - `dashboard/`. The Next.js web dashboard (App Router, TypeScript, Tailwind, Recharts). Its own `package.json`, `package-lock.json` and `.nvmrc`. It calls the backend through its `/api/` path, which `next.config.ts` rewrites to `BACKEND_URL`.
-  - `src/app/`. Pages. `layout.tsx` puts the menu beside every page. `page.tsx` opens the first view of the first dashboard, `dashboards/[dashboard]/page.tsx` the first view of that dashboard. `dashboards/[dashboard]/[view]/page.tsx` shows one view.
+  - `src/app/`. Pages. `layout.tsx` puts the menu beside every page. `page.tsx` opens the first view of the first dashboard, `dashboards/[dashboard]/page.tsx` the first view of that dashboard. `dashboards/[dashboard]/[view]/page.tsx` shows one view. A viewer's choices in a view, such as filters, slices, groups, columns, sorting and days, live in the URL's query, so a refresh, the back button and a pasted link show the same view. Absent parameters take the view's defaults from `GET /dashboards`.
   - `src/components/`. Shared components: the menu of dashboards and their views (`Menu.tsx`), and later the dashboard shell and its table, logs and time series views.
   - `src/lib/`. The backend client and its types (`api.ts`), hooks (`useBackend.ts`, `useDashboards.ts`).
 

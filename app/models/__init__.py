@@ -17,7 +17,6 @@ from app.models.feedback import ContactMessage, FeatureRequest
 from app.models.historic import HistoricCount, HistoricDay
 from app.models.telemetry_event import TelemetryEvent
 from app.models.user import User
-from app.models.viewer_session import ViewerSession
 
 # The entities the snapshot has, by their name here.
 SNAPSHOT_MODELS: dict[str, type[Base]] = {
@@ -50,5 +49,4 @@ __all__ = [
     "HistoricDay",
     "TelemetryEvent",
     "User",
-    "ViewerSession",
 ]
