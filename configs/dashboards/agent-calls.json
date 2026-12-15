@@ -11,9 +11,6 @@
       "entity": "agent_calls",
       "filters": [],
       "days": 90,
-      "parameters": [
-        {"id": "slow_latency_ms", "label": "Slow from (ms)", "description": "A succeeded call that took at least this long was too slow for real-time serving.", "default": 15000}
-      ],
       "graphs": [
         {
           "id": "calls",
@@ -36,10 +33,13 @@
         {
           "id": "slow-rate",
           "title": "Slow call rate",
-          "description": "Share of each agent's calls that day that succeeded but took at least slow_latency_ms, a parameter of this view, too slow for real-time serving. Added to the failure rate, the share of calls that did not serve in real time.",
+          "description": "Share of each agent's succeeded calls that day that took at least slow_latency_ms, a value of latency_ms a viewer may change: too slow for real-time serving. Failed calls are left out: the failure rate shows them.",
           "granularity": "day",
+          "parameters": [
+            {"id": "slow_latency_ms", "metric": "latency_ms", "value": 15000}
+          ],
           "lines": [
-            {"label": "Slow call rate", "aggregate": "share", "match": ["failed:in:0", "latency_ms:range:{slow_latency_ms}:"], "slice_field": "agent"}
+            {"label": "Slow call rate", "aggregate": "share", "filters": ["failed:in:0"], "match": ["latency_ms:range:{slow_latency_ms}:"], "slice_field": "agent"}
           ]
         },
         {

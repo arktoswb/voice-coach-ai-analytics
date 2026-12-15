@@ -53,13 +53,13 @@ export type SeriesLine = {
   match: string[];
 };
 
-// A number a viewer may change, such as a threshold. The view's conditions
-// use it as {id}; POST .../series takes its value in parameters.
-export type ViewParameter = {
+// A value of a metric a viewer may change, such as a latency threshold. The
+// conditions of the graph's lines on that metric use it as {id}; POST
+// .../series takes its value in parameters, by graph id.
+export type GraphParameter = {
   id: string;
-  label: string;
-  description: string;
-  default: number;
+  metric: string;
+  value: number;
 };
 
 export type SeriesGraph = {
@@ -67,13 +67,13 @@ export type SeriesGraph = {
   title: string;
   description: string;
   granularity: string;
+  parameters: GraphParameter[];
   lines: SeriesLine[];
 };
 
 export type TimeseriesView = ViewBase & {
   type: "timeseries";
   days: number | null;
-  parameters: ViewParameter[];
   graphs: SeriesGraph[];
 };
 

@@ -593,15 +593,6 @@ class SeriesLine(_Model):
         return self
 
 
-class SeriesGraph(_Model):
-    id: str
-    title: str
-    description: str
-    # A key of time_series.granularities in metrics.json.
-    granularity: str
-    lines: list[SeriesLine] = Field(min_length=1)
-
-
 # A parameter's name, and the parameter in a condition: {name}.
 PARAMETER_NAME = r"[a-z][a-z0-9_]*"
 PARAMETER = re.compile(r"\{(" + PARAMETER_NAME + r")\}")
@@ -612,14 +603,55 @@ def parameters_in(text: str) -> set[str]:
     return set(PARAMETER.findall(text))
 
 
-class ViewParameter(_Model):
-    """A number a viewer may change on the dashboard, such as a threshold.
-    The view's conditions use it as {id}."""
+class GraphParameter(_Model):
+    """A value of a metric a viewer may change on the dashboard, such as a
+    threshold of latency_ms. The conditions of the graph's lines on that
+    metric use it as {id}."""
 
     id: str = Field(pattern=f"^{PARAMETER_NAME}$")
-    label: str
+    # The field the conditions that use the parameter are on.
+    metric: str
+    # The value until a viewer changes it.
+    value: float
+
+
+class SeriesGraph(_Model):
+    id: str
+    title: str
     description: str
-    default: float
+    # A key of time_series.granularities in metrics.json.
+    granularity: str
+    parameters: list[GraphParameter] = []
+    lines: list[SeriesLine] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        _check_unique([p.id for p in self.parameters], f"graph {self.id}: parameter")
+        metrics = {p.id: p.metric for p in self.parameters}
+        used: set[str] = set()
+        for text in self.conditions():
+            # The field of a condition comes before its first ":".
+            field = text.split(":", 1)[0].strip()
+            for name in parameters_in(text):
+                if name not in metrics:
+                    raise ValueError(f"graph {self.id}: no parameter {name}")
+                if metrics[name] != field:
+                    raise ValueError(
+                        f"graph {self.id}: parameter {name} is a value of "
+                        f"{metrics[name]}, not of {field}"
+                    )
+                used.add(name)
+        unused = set(metrics) - used
+        if unused:
+            raise ValueError(f"graph {self.id}: parameters {sorted(unused)} unused")
+        return self
+
+    def conditions(self) -> list[str]:
+        """Every condition of the graph's lines."""
+        return [text for line in self.lines for text in [*line.filters, *line.match]]
+
+    def defaults(self) -> dict[str, float]:
+        return {p.id: p.value for p in self.parameters}
 
 
 class TimeseriesView(_ViewBase):
@@ -627,26 +659,17 @@ class TimeseriesView(_ViewBase):
     # How many days back from now the graphs start. None: from the first
     # entry.
     days: int | None = Field(ge=1)
-    parameters: list[ViewParameter] = []
     graphs: list[SeriesGraph] = Field(min_length=1)
 
     @model_validator(mode="after")
     def _check_graphs(self) -> Self:
         _check_unique([g.id for g in self.graphs], f"view {self.id}: graph")
-        _check_unique([p.id for p in self.parameters], f"view {self.id}: parameter")
-        used = {name for text in self.conditions() for name in parameters_in(text)}
-        unknown = used - {p.id for p in self.parameters}
-        if unknown:
-            raise ValueError(f"view {self.id}: no parameter {sorted(unknown)}")
+        used = {name for text in self.filters for name in parameters_in(text)}
+        if used:
+            raise ValueError(
+                f"view {self.id}: parameters {sorted(used)} belong in a graph's lines"
+            )
         return self
-
-    def conditions(self) -> list[str]:
-        """Every condition of the view, its lines' included."""
-        texts = list(self.filters)
-        for graph in self.graphs:
-            for line in graph.lines:
-                texts += [*line.filters, *line.match]
-        return texts
 
 
 DashboardView = Annotated[

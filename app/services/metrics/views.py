@@ -139,13 +139,24 @@ def series(
     )
 
 
-def view_parameters(view: TimeseriesView, chosen: dict[str, float]) -> dict[str, float]:
-    """The values of the view's parameters: the viewer's, or the defaults.
-    ValueError on a parameter the view does not have."""
-    unknown = set(chosen) - {p.id for p in view.parameters}
-    if unknown:
-        raise ValueError(f"The view has no parameter {', '.join(sorted(unknown))}")
-    return {p.id: chosen.get(p.id, p.default) for p in view.parameters}
+def view_parameters(
+    view: TimeseriesView, chosen: dict[str, dict[str, float]]
+) -> dict[str, dict[str, float]]:
+    """By graph id, the values of the graph's parameters: the viewer's, or
+    the defaults. ValueError on a graph or parameter the view does not have."""
+    graphs = {g.id: g for g in view.graphs}
+    values = {g.id: g.defaults() for g in view.graphs if g.parameters}
+    for graph_id, found in chosen.items():
+        graph = graphs.get(graph_id)
+        if graph is None:
+            raise ValueError(f"The view has no graph {graph_id}")
+        unknown = set(found) - {p.id for p in graph.parameters}
+        if unknown:
+            raise ValueError(
+                f"Graph {graph_id} has no parameter {', '.join(sorted(unknown))}"
+            )
+        values[graph_id] = {**values[graph_id], **found}
+    return values
 
 
 def _filled(line: SeriesLine, values: dict[str, float]) -> SeriesLine:
@@ -163,13 +174,13 @@ def view_series(
     view: TimeseriesView,
     filters: list[str],
     days: int | None,
-    values: dict[str, float],
+    values: dict[str, dict[str, float]],
     now: datetime,
 ) -> list[dict[str, Any]]:
-    """Each graph of the view, with the view's filters and these, and the
-    values of its parameters. All graphs are computed together from one
-    dataset, so a pull in between cannot make them show different data."""
-    view_filters = [fill(t, values) for t in view.filters]
+    """Each graph of the view, with the view's filters and these, and by
+    graph id the values of its parameters. All graphs are computed together
+    from one dataset, so a pull in between cannot make them show different
+    data."""
     plans = [
         (
             graph,
@@ -177,10 +188,10 @@ def view_series(
                 store,
                 config,
                 view.entity,
-                [*view_filters, *filters],
+                [*view.filters, *filters],
                 graph.granularity,
                 days,
-                [_filled(line, values) for line in graph.lines],
+                [_filled(line, values.get(graph.id, {})) for line in graph.lines],
                 now,
             ),
         )
@@ -195,6 +206,7 @@ def view_series(
                 "title": graph.title,
                 "description": graph.description,
                 "granularity": graph.granularity,
+                "parameters": values.get(graph.id, {}),
                 **_create(data, params),
             }
             for graph, params, _ in plans

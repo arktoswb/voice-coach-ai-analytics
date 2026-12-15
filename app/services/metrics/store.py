@@ -61,8 +61,10 @@ def check_config(config: AppConfig) -> None:
     for dashboard in config.dashboards.dashboards:
         for view in dashboard.views:
             if isinstance(view, TimeseriesView):
-                defaults = {p.id: p.default for p in view.parameters}
-                texts = [fill(t, defaults) for t in view.conditions()]
+                texts = list(view.filters)
+                for graph in view.graphs:
+                    defaults = graph.defaults()
+                    texts += [fill(t, defaults) for t in graph.conditions()]
             else:
                 texts = list(view.filters)
                 texts += getattr(view, "slices", []) + getattr(view, "groups", [])

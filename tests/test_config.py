@@ -13,6 +13,7 @@ from app.core.config import (
     AppConfig,
     ConfigError,
     Secrets,
+    SeriesGraph,
     SeriesLine,
     dashboard_file,
     load_config,
@@ -239,15 +240,51 @@ def test_share_and_percentile_lines_need_their_settings_and_only_they_have_them(
         SeriesLine.model_validate(line)
 
 
-def test_a_view_using_a_parameter_it_does_not_have_fails(configs_copy: Path) -> None:
+def _timeseries_view(configs_copy: Path) -> tuple[Path, dict[str, Any], dict[str, Any]]:
     menu = _menu(configs_copy)[1]
     path, data = next(
         (path, data)
         for path, data in (_dashboard(configs_copy, id) for id in menu["dashboards"])
         if any(v["type"] == "timeseries" for v in data["views"])
     )
-    view = next(v for v in data["views"] if v["type"] == "timeseries")
-    view["filters"] = ["latency_ms:range:{nothing}:"]
+    return path, data, next(v for v in data["views"] if v["type"] == "timeseries")
+
+
+def test_a_line_using_a_parameter_its_graph_does_not_have_fails(
+    configs_copy: Path,
+) -> None:
+    path, data, view = _timeseries_view(configs_copy)
+    view["graphs"][0]["lines"][0]["filters"] = ["latency_ms:range:{nothing}:"]
     path.write_text(json.dumps(data))
     with pytest.raises(ConfigError, match="no parameter"):
         load_config(configs_copy, env_file=None)
+
+
+def test_a_view_filter_using_a_parameter_fails(configs_copy: Path) -> None:
+    path, data, view = _timeseries_view(configs_copy)
+    view["filters"] = ["latency_ms:range:{nothing}:"]
+    path.write_text(json.dumps(data))
+    with pytest.raises(ConfigError, match="belong in a graph"):
+        load_config(configs_copy, env_file=None)
+
+
+@pytest.mark.parametrize(
+    ("condition", "error"),
+    [
+        ("other_field:range:{p}:", "a value of f, not of other_field"),
+        ("f", "unused"),
+    ],
+)
+def test_a_parameter_is_a_value_of_its_metric_and_used(
+    condition: str, error: str
+) -> None:
+    graph = {
+        "id": "g",
+        "title": "",
+        "description": "",
+        "granularity": "day",
+        "parameters": [{"id": "p", "metric": "f", "value": 1}],
+        "lines": [{"label": "x", "aggregate": "share", "match": [condition]}],
+    }
+    with pytest.raises(ValidationError, match=error):
+        SeriesGraph.model_validate(graph)
