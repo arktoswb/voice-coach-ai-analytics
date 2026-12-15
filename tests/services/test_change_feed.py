@@ -14,19 +14,19 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.core.config import AppConfig, ConfigError, load_config
+from app.core.config import AppConfig, ConfigError, UserDeleteAction, load_config
 from app.main import create_app
 from app.models import (
+    ENTITY_MODELS,
     AgentCall,
     Artifact,
     CoachSessionLog,
-    ContactMessage,
-    FeatureRequest,
     FeedState,
     TelemetryEvent,
     User,
 )
 from app.services.change_feed.apply import apply_change
+from app.services.change_feed.entities import table_of
 from app.services.change_feed.reader import Reader
 from app.services.source_service.client import Change
 from tests.services.fake_feed import (
@@ -199,15 +199,16 @@ def test_a_deleted_users_rows_are_removed(app: FastAPI, feed: FakeFeed) -> None:
     feed.delete("users", 1)
     assert reader_of(app).pull().error is None
 
+    config: AppConfig = app.state.config
     with db_of(app) as db:
         assert db.get(User, "1") is None
-        assert db.scalars(select(Artifact.user_id)).all() == [2]
-        assert db.scalars(select(CoachSessionLog.user_id)).all() == [2]
-        assert db.scalars(select(TelemetryEvent.user_id)).all() == ["2"]
-        # Kept without the user, as the service keeps them.
-        for model in (FeatureRequest, ContactMessage, AgentCall):
-            ids = sorted(db.scalars(select(model.user_id)).all(), key=str)
-            assert ids == [2, None]
+        for rule in config.entities.user_delete:
+            column = table_of(ENTITY_MODELS[rule.entity]).columns[rule.field]
+            found = {str(v) for v in db.scalars(select(column))}
+            if rule.action is UserDeleteAction.DELETE:
+                assert found == {"2"}, rule.entity
+            else:
+                assert found == {"2", "None"}, rule.entity
 
 
 def test_falling_behind_rebuilds_from_the_snapshot(
