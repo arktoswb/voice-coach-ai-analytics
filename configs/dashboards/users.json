@@ -67,33 +67,22 @@
           ]
         },
         {
-          "id": "coach-sessions",
-          "title": "Coach sessions",
-          "description": "Coach sessions logged each day, and the users who logged them.",
-          "granularity": "day",
-          "lines": [
-            {"label": "Coach sessions", "aggregate": "sum", "field": "count", "filters": ["metric:in:coach_sessions"]},
-            {"label": "Users", "aggregate": "sum", "field": "count", "filters": ["metric:in:coach_session_users"]}
-          ]
-        },
-        {
-          "id": "activity",
-          "title": "Activity",
-          "description": "Users and telemetry sessions with a telemetry event each day.",
+          "id": "active-users",
+          "title": "Active users",
+          "description": "Users with a telemetry event each day.",
           "granularity": "day",
           "lines": [
             {"label": "Active users", "aggregate": "sum", "field": "count", "filters": ["metric:in:active_users"]},
-            {"label": "Telemetry sessions", "aggregate": "sum", "field": "count", "filters": ["metric:in:telemetry_sessions"]}
+            {"label": "Users with a coach session", "aggregate": "sum", "field": "count", "filters": ["metric:in:coach_session_users"]}
           ]
         },
         {
-          "id": "feedback",
-          "title": "Feedback",
-          "description": "Feature requests and contact messages each day.",
+          "id": "telemetry-sessions",
+          "title": "Telemetry sessions",
+          "description": "Telemetry sessions (visits) with a telemetry event each day.",
           "granularity": "day",
           "lines": [
-            {"label": "Feature requests", "aggregate": "sum", "field": "count", "filters": ["metric:in:feature_requests"]},
-            {"label": "Contact messages", "aggregate": "sum", "field": "count", "filters": ["metric:in:contact_messages"]}
+            {"label": "Telemetry sessions", "aggregate": "sum", "field": "count", "filters": ["metric:in:telemetry_sessions"]}
           ]
         },
         {
@@ -159,10 +148,18 @@
         {
           "id": "active-users",
           "title": "Active users",
-          "description": "Users with a telemetry event each day, and telemetry sessions (visits).",
+          "description": "Users with a telemetry event each day.",
           "granularity": "day",
           "lines": [
-            {"label": "Active users", "aggregate": "distinct", "field": "user_id"},
+            {"label": "Active users", "aggregate": "distinct", "field": "user_id"}
+          ]
+        },
+        {
+          "id": "telemetry-sessions",
+          "title": "Telemetry sessions",
+          "description": "Telemetry sessions (visits) with a telemetry event each day.",
+          "granularity": "day",
+          "lines": [
             {"label": "Telemetry sessions", "aggregate": "distinct", "field": "session_id"}
           ]
         }
@@ -180,10 +177,18 @@
         {
           "id": "active-users",
           "title": "Active users",
-          "description": "Users with a telemetry event each week, and telemetry sessions (visits).",
+          "description": "Users with a telemetry event each week.",
           "granularity": "week",
           "lines": [
-            {"label": "Active users", "aggregate": "distinct", "field": "user_id"},
+            {"label": "Active users", "aggregate": "distinct", "field": "user_id"}
+          ]
+        },
+        {
+          "id": "telemetry-sessions",
+          "title": "Telemetry sessions",
+          "description": "Telemetry sessions (visits) with a telemetry event each week.",
+          "granularity": "week",
+          "lines": [
             {"label": "Telemetry sessions", "aggregate": "distinct", "field": "session_id"}
           ]
         }

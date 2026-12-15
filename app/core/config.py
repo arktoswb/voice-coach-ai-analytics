@@ -638,6 +638,10 @@ class SeriesLine(_Model):
         if unused:
             raise ValueError(f"{where}: parameters {sorted(unused)} unused")
 
+    def defaults(self) -> dict[str, float]:
+        """The values of its parameters, until a viewer changes them."""
+        return {p.id: p.value for p in self.parameters}
+
     def conditions(self) -> list[str]:
         return [*self.filters, *self.match]
 
@@ -652,20 +656,13 @@ class SeriesGraph(_Model):
 
     @model_validator(mode="after")
     def _check(self) -> Self:
-        # A viewer's values come by graph, then by parameter id.
-        _check_unique(
-            [p.id for line in self.lines for p in line.parameters],
-            f"graph {self.id}: parameter",
-        )
+        # A viewer's values of parameters come by graph id, then line label.
+        _check_unique([line.label for line in self.lines], f"graph {self.id}: line")
         return self
 
     def conditions(self) -> list[str]:
         """Every condition of the graph's lines."""
         return [text for line in self.lines for text in line.conditions()]
-
-    def defaults(self) -> dict[str, float]:
-        """The values of its lines' parameters, until a viewer changes them."""
-        return {p.id: p.value for line in self.lines for p in line.parameters}
 
 
 class TimeseriesView(_ViewBase):

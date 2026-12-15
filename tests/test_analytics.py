@@ -15,7 +15,7 @@ from app.core.config import (
     AppConfig,
     LogsView,
     SeriesEnd,
-    SeriesGraph,
+    SeriesLine,
     TableView,
     TimeseriesView,
     parameters_in,
@@ -193,11 +193,11 @@ def test_every_entry_the_logs_list_opens_by_its_name(
             assert response.json()["name"] == entry["name"]
 
 
-def _parameter_graph(config: AppConfig) -> tuple[str, str, SeriesGraph, str]:
-    """A graph with a share line using one of its parameters: the dashboard
-    id, the view id, the graph and the parameter."""
+def _parameter_line(config: AppConfig) -> tuple[str, str, str, SeriesLine, str]:
+    """A share line using one of its parameters: the dashboard, view and graph
+    ids, the line and the parameter."""
     return next(
-        (d.id, v.id, g, name)
+        (d.id, v.id, g.id, line, name)
         for d in config.dashboards.dashboards
         for v in d.views
         if isinstance(v, TimeseriesView)
@@ -209,25 +209,37 @@ def _parameter_graph(config: AppConfig) -> tuple[str, str, SeriesGraph, str]:
     )
 
 
-def test_a_viewer_changes_a_graphs_parameter(
+def test_a_viewer_changes_a_lines_parameter(
     client: TestClient, analytics_config: AppConfig
 ) -> None:
-    dashboard, view, graph, name = _parameter_graph(analytics_config)
+    dashboard, view, graph, line, name = _parameter_line(analytics_config)
     path = f"/dashboards/{dashboard}/views/{view}/series"
 
     def shares(value: float | None) -> list[float]:
-        body = {} if value is None else {"parameters": {graph.id: {name: value}}}
+        body = {}
+        if value is not None:
+            body = {"parameters": {graph: {line.label: {name: value}}}}
         answer = post(client, path, body)
-        found = next(g for g in answer["graphs"] if g["id"] == graph.id)
-        expected = graph.defaults()[name] if value is None else value
-        assert found["parameters"][name] == expected
-        return [v for line in found["lines"] for v in line["values"] if v is not None]
+        found = next(g for g in answer["graphs"] if g["id"] == graph)
+        expected = line.defaults()[name] if value is None else value
+        assert found["parameters"][line.label][name] == expected
+        return [
+            v
+            for shown in found["lines"]
+            if shown["label"] == line.label
+            for v in shown["values"]
+            if v is not None
+        ]
 
     assert shares(None)
     # Every call reaches a threshold of 0, none one of a year.
     assert sum(shares(0)) > 0
     assert sum(shares(365 * 86_400_000)) == 0
-    for wrong in ({"nothing": {name: 1}}, {graph.id: {"nothing": 1}}):
+    for wrong in (
+        {"nothing": {line.label: {name: 1}}},
+        {graph: {"nothing": {name: 1}}},
+        {graph: {line.label: {"nothing": 1}}},
+    ):
         response = client.post(path, json={"parameters": wrong})
         assert response.status_code == 400
 

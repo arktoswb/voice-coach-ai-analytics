@@ -139,24 +139,37 @@ def series(
     )
 
 
-def view_parameters(
-    view: TimeseriesView, chosen: dict[str, dict[str, float]]
-) -> dict[str, dict[str, float]]:
-    """By graph id, the values of its lines' parameters: the viewer's, or
-    the defaults. ValueError on a graph or parameter the view does not have."""
-    graphs = {g.id: g for g in view.graphs}
-    values = {g.id: g.defaults() for g in view.graphs if g.defaults()}
-    for graph_id, found in chosen.items():
-        graph = graphs.get(graph_id)
-        if graph is None:
+# By graph id, then line label, then parameter id: a value.
+Parameters = dict[str, dict[str, dict[str, float]]]
+
+
+def view_parameters(view: TimeseriesView, chosen: Parameters) -> Parameters:
+    """The values of the parameters of the view's lines, by graph id, then
+    line label: the viewer's, or the defaults. ValueError on a graph, line or
+    parameter the view does not have."""
+    values: Parameters = {
+        graph.id: {
+            line.label: line.defaults() for line in graph.lines if line.parameters
+        }
+        for graph in view.graphs
+    }
+    for graph_id, lines in chosen.items():
+        if graph_id not in values:
             raise ValueError(f"The view has no graph {graph_id}")
-        unknown = set(found) - set(graph.defaults())
-        if unknown:
-            raise ValueError(
-                f"Graph {graph_id} has no parameter {', '.join(sorted(unknown))}"
-            )
-        values[graph_id] = {**values[graph_id], **found}
-    return values
+        for label, found in lines.items():
+            line_values = values[graph_id].get(label)
+            if line_values is None:
+                raise ValueError(
+                    f"Graph {graph_id} has no line {label} with parameters"
+                )
+            unknown = set(found) - set(line_values)
+            if unknown:
+                raise ValueError(
+                    f"Line {label} of graph {graph_id} has no parameter "
+                    f"{', '.join(sorted(unknown))}"
+                )
+            line_values.update(found)
+    return {graph: lines for graph, lines in values.items() if lines}
 
 
 def _filled(line: SeriesLine, values: dict[str, float]) -> SeriesLine:
@@ -174,11 +187,11 @@ def view_series(
     view: TimeseriesView,
     filters: list[str],
     days: int | None,
-    values: dict[str, dict[str, float]],
+    values: Parameters,
     now: datetime,
 ) -> list[dict[str, Any]]:
-    """Each graph of the view, with the view's filters and these, and by
-    graph id the values of its parameters. All graphs are computed together
+    """Each graph of the view, with the view's filters and these, and the
+    values of its lines' parameters. All graphs are computed together
     from one dataset, so a pull in between cannot make them show different
     data."""
     plans = [
@@ -191,7 +204,10 @@ def view_series(
                 [*view.filters, *filters],
                 graph.granularity,
                 days,
-                [_filled(line, values.get(graph.id, {})) for line in graph.lines],
+                [
+                    _filled(line, values.get(graph.id, {}).get(line.label, {}))
+                    for line in graph.lines
+                ],
                 now,
             ),
         )

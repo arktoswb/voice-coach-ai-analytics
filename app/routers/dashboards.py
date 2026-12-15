@@ -36,15 +36,16 @@ class SeriesRequest(BaseModel):
     # How many days back from now. Left out: the view's days. null: from the
     # first entry.
     days: int | None = Field(default=None, ge=1)
-    # By graph id, values of its lines' parameters, by id. One left out
-    # takes its default.
-    parameters: dict[str, dict[str, float]] = {}
+    # Values of the lines' parameters: by graph id, then line label, then
+    # parameter id. One left out keeps its value from the config.
+    parameters: dict[str, dict[str, dict[str, float]]] = {}
 
 
 class SeriesResponse(BaseModel):
     filters: list[str]
     days: int | None
-    # Each graph, with the values of its parameters it used.
+    # Each graph, with the values of its lines' parameters it used, by line
+    # label.
     graphs: list[dict[str, Any]]
 
 

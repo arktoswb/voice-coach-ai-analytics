@@ -33,10 +33,13 @@
         {
           "id": "slow-rate",
           "title": "Slow call rate",
-          "description": "Share of each agent's succeeded calls that day that took at least slow_latency_ms, a value of latency_ms a viewer may change: too slow for real-time serving. Failed calls are left out: the failure rate shows them.",
+          "description": "Share of each agent's succeeded calls that day that took long.",
           "granularity": "day",
           "lines": [
-            {"label": "Slow call rate", "aggregate": "share", "filters": ["failed:in:0"], "match": ["latency_ms:range:{slow_latency_ms}:"], "parameters": [{"id": "slow_latency_ms", "metric": "latency_ms", "value": 15000}], "slice_field": "agent"}
+            {"label": "> 4s", "aggregate": "share", "filters": ["failed:in:0"], "match": ["latency_ms:range:{slow_latency_ms}:"], "parameters": [{"id": "slow_latency_ms", "metric": "latency_ms", "value": 4000}], "slice_field": "agent"},
+            {"label": "> 7s", "aggregate": "share", "filters": ["failed:in:0"], "match": ["latency_ms:range:{slow_latency_ms}:"], "parameters": [{"id": "slow_latency_ms", "metric": "latency_ms", "value": 7000}], "slice_field": "agent"},
+            {"label": "> 14s", "aggregate": "share", "filters": ["failed:in:0"], "match": ["latency_ms:range:{slow_latency_ms}:"], "parameters": [{"id": "slow_latency_ms", "metric": "latency_ms", "value": 14000}], "slice_field": "agent"},
+            {"label": "> 24s", "aggregate": "share", "filters": ["failed:in:0"], "match": ["latency_ms:range:{slow_latency_ms}:"], "parameters": [{"id": "slow_latency_ms", "metric": "latency_ms", "value": 24000}], "slice_field": "agent"}
           ]
         },
         {

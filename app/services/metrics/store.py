@@ -63,8 +63,9 @@ def check_config(config: AppConfig) -> None:
             if isinstance(view, TimeseriesView):
                 texts = list(view.filters)
                 for graph in view.graphs:
-                    defaults = graph.defaults()
-                    texts += [fill(t, defaults) for t in graph.conditions()]
+                    for line in graph.lines:
+                        defaults = line.defaults()
+                        texts += [fill(t, defaults) for t in line.conditions()]
             else:
                 texts = list(view.filters)
                 texts += getattr(view, "slices", []) + getattr(view, "groups", [])

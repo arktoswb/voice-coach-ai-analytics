@@ -289,19 +289,23 @@ def test_a_parameter_is_a_value_of_its_metric_and_used(
         SeriesLine.model_validate(line)
 
 
-def test_parameter_ids_are_unique_in_a_graph() -> None:
-    line = {
-        "label": "x",
-        "aggregate": "share",
-        "match": ["f:range:{p}:"],
-        "parameters": [{"id": "p", "metric": "f", "value": 1}],
-    }
-    graph = {
+def test_lines_of_a_graph_have_unique_labels_but_may_share_parameter_ids() -> None:
+    def line(label: str) -> dict[str, Any]:
+        return {
+            "label": label,
+            "aggregate": "share",
+            "match": ["f:range:{p}:"],
+            "parameters": [{"id": "p", "metric": "f", "value": 1}],
+        }
+
+    graph: dict[str, Any] = {
         "id": "g",
         "title": "",
         "description": "",
         "granularity": "day",
-        "lines": [line, line],
+        "lines": [line("a"), line("b")],
     }
+    SeriesGraph.model_validate(graph)
+    graph["lines"] = [line("a"), line("a")]
     with pytest.raises(ValidationError, match="unique"):
         SeriesGraph.model_validate(graph)

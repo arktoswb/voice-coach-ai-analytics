@@ -56,7 +56,7 @@ export type SeriesLine = {
 
 // A value of a metric a viewer may change, such as a latency threshold. The
 // line's conditions on that metric use it as {id}; POST .../series takes its
-// value in parameters, by graph id, then parameter id.
+// value in parameters, by graph id, then line label, then parameter id.
 export type LineParameter = {
   id: string;
   metric: string;
