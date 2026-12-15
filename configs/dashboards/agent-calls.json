@@ -35,11 +35,8 @@
           "title": "Slow call rate",
           "description": "Share of each agent's succeeded calls that day that took at least slow_latency_ms, a value of latency_ms a viewer may change: too slow for real-time serving. Failed calls are left out: the failure rate shows them.",
           "granularity": "day",
-          "parameters": [
-            {"id": "slow_latency_ms", "metric": "latency_ms", "value": 15000}
-          ],
           "lines": [
-            {"label": "Slow call rate", "aggregate": "share", "filters": ["failed:in:0"], "match": ["latency_ms:range:{slow_latency_ms}:"], "slice_field": "agent"}
+            {"label": "Slow call rate", "aggregate": "share", "filters": ["failed:in:0"], "match": ["latency_ms:range:{slow_latency_ms}:"], "parameters": [{"id": "slow_latency_ms", "metric": "latency_ms", "value": 15000}], "slice_field": "agent"}
           ]
         },
         {

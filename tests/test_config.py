@@ -250,7 +250,7 @@ def _timeseries_view(configs_copy: Path) -> tuple[Path, dict[str, Any], dict[str
     return path, data, next(v for v in data["views"] if v["type"] == "timeseries")
 
 
-def test_a_line_using_a_parameter_its_graph_does_not_have_fails(
+def test_a_line_using_a_parameter_it_does_not_have_fails(
     configs_copy: Path,
 ) -> None:
     path, data, view = _timeseries_view(configs_copy)
@@ -273,18 +273,35 @@ def test_a_view_filter_using_a_parameter_fails(configs_copy: Path) -> None:
     [
         ("other_field:range:{p}:", "a value of f, not of other_field"),
         ("f", "unused"),
+        ("f:range:{q}:", "no parameter q"),
     ],
 )
 def test_a_parameter_is_a_value_of_its_metric_and_used(
     condition: str, error: str
 ) -> None:
+    line = {
+        "label": "x",
+        "aggregate": "share",
+        "match": [condition],
+        "parameters": [{"id": "p", "metric": "f", "value": 1}],
+    }
+    with pytest.raises(ValidationError, match=error):
+        SeriesLine.model_validate(line)
+
+
+def test_parameter_ids_are_unique_in_a_graph() -> None:
+    line = {
+        "label": "x",
+        "aggregate": "share",
+        "match": ["f:range:{p}:"],
+        "parameters": [{"id": "p", "metric": "f", "value": 1}],
+    }
     graph = {
         "id": "g",
         "title": "",
         "description": "",
         "granularity": "day",
-        "parameters": [{"id": "p", "metric": "f", "value": 1}],
-        "lines": [{"label": "x", "aggregate": "share", "match": [condition]}],
+        "lines": [line, line],
     }
-    with pytest.raises(ValidationError, match=error):
+    with pytest.raises(ValidationError, match="unique"):
         SeriesGraph.model_validate(graph)

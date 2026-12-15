@@ -51,12 +51,13 @@ export type SeriesLine = {
   min_previous: number | null;
   percentile: number | null;
   match: string[];
+  parameters: LineParameter[];
 };
 
 // A value of a metric a viewer may change, such as a latency threshold. The
-// conditions of the graph's lines on that metric use it as {id}; POST
-// .../series takes its value in parameters, by graph id.
-export type GraphParameter = {
+// line's conditions on that metric use it as {id}; POST .../series takes its
+// value in parameters, by graph id, then parameter id.
+export type LineParameter = {
   id: string;
   metric: string;
   value: number;
@@ -67,7 +68,6 @@ export type SeriesGraph = {
   title: string;
   description: string;
   granularity: string;
-  parameters: GraphParameter[];
   lines: SeriesLine[];
 };
 

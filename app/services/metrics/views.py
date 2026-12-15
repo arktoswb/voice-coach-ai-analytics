@@ -142,15 +142,15 @@ def series(
 def view_parameters(
     view: TimeseriesView, chosen: dict[str, dict[str, float]]
 ) -> dict[str, dict[str, float]]:
-    """By graph id, the values of the graph's parameters: the viewer's, or
+    """By graph id, the values of its lines' parameters: the viewer's, or
     the defaults. ValueError on a graph or parameter the view does not have."""
     graphs = {g.id: g for g in view.graphs}
-    values = {g.id: g.defaults() for g in view.graphs if g.parameters}
+    values = {g.id: g.defaults() for g in view.graphs if g.defaults()}
     for graph_id, found in chosen.items():
         graph = graphs.get(graph_id)
         if graph is None:
             raise ValueError(f"The view has no graph {graph_id}")
-        unknown = set(found) - {p.id for p in graph.parameters}
+        unknown = set(found) - set(graph.defaults())
         if unknown:
             raise ValueError(
                 f"Graph {graph_id} has no parameter {', '.join(sorted(unknown))}"

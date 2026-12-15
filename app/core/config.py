@@ -545,6 +545,28 @@ class LogsView(_ViewBase):
     columns: list[str]
 
 
+# A parameter's name, and the parameter in a condition: {name}.
+PARAMETER_NAME = r"[a-z][a-z0-9_]*"
+PARAMETER = re.compile(r"\{(" + PARAMETER_NAME + r")\}")
+
+
+def parameters_in(text: str) -> set[str]:
+    """The names of the parameters a condition uses."""
+    return set(PARAMETER.findall(text))
+
+
+class LineParameter(_Model):
+    """A value of a metric a viewer may change on the dashboard, such as a
+    threshold of latency_ms. The line's conditions on that metric use it as
+    {id}."""
+
+    id: str = Field(pattern=f"^{PARAMETER_NAME}$")
+    # The field the conditions that use the parameter are on.
+    metric: str
+    # The value until a viewer changes it.
+    value: float
+
+
 class SeriesLine(_Model):
     label: str
     aggregate: Aggregate
@@ -562,11 +584,14 @@ class SeriesLine(_Model):
     # share only: the conditions an entry matches to count, of the line's
     # entries.
     match: list[str] = []
+    # Values of metrics a viewer may change, used in the line's conditions.
+    parameters: list[LineParameter] = []
 
     @model_validator(mode="after")
     def _check(self) -> Self:
         if self.aggregate is Aggregate.COUNT and self.field is not None:
             raise ValueError(f"line {self.label}: count takes no field")
+        self._check_parameters()
         share = self.aggregate is Aggregate.SHARE
         if share != bool(self.match):
             raise ValueError(f"line {self.label}: match goes with aggregate share")
@@ -592,27 +617,29 @@ class SeriesLine(_Model):
             raise ValueError(f"line {self.label}: min_previous is for retention")
         return self
 
+    def _check_parameters(self) -> None:
+        where = f"line {self.label}"
+        _check_unique([p.id for p in self.parameters], f"{where}: parameter")
+        metrics = {p.id: p.metric for p in self.parameters}
+        used: set[str] = set()
+        for text in self.conditions():
+            # The field of a condition comes before its first ":".
+            field = text.split(":", 1)[0].strip()
+            for name in parameters_in(text):
+                if name not in metrics:
+                    raise ValueError(f"{where}: no parameter {name}")
+                if metrics[name] != field:
+                    raise ValueError(
+                        f"{where}: parameter {name} is a value of "
+                        f"{metrics[name]}, not of {field}"
+                    )
+                used.add(name)
+        unused = set(metrics) - used
+        if unused:
+            raise ValueError(f"{where}: parameters {sorted(unused)} unused")
 
-# A parameter's name, and the parameter in a condition: {name}.
-PARAMETER_NAME = r"[a-z][a-z0-9_]*"
-PARAMETER = re.compile(r"\{(" + PARAMETER_NAME + r")\}")
-
-
-def parameters_in(text: str) -> set[str]:
-    """The names of the parameters a condition uses."""
-    return set(PARAMETER.findall(text))
-
-
-class GraphParameter(_Model):
-    """A value of a metric a viewer may change on the dashboard, such as a
-    threshold of latency_ms. The conditions of the graph's lines on that
-    metric use it as {id}."""
-
-    id: str = Field(pattern=f"^{PARAMETER_NAME}$")
-    # The field the conditions that use the parameter are on.
-    metric: str
-    # The value until a viewer changes it.
-    value: float
+    def conditions(self) -> list[str]:
+        return [*self.filters, *self.match]
 
 
 class SeriesGraph(_Model):
@@ -621,37 +648,24 @@ class SeriesGraph(_Model):
     description: str
     # A key of time_series.granularities in metrics.json.
     granularity: str
-    parameters: list[GraphParameter] = []
     lines: list[SeriesLine] = Field(min_length=1)
 
     @model_validator(mode="after")
     def _check(self) -> Self:
-        _check_unique([p.id for p in self.parameters], f"graph {self.id}: parameter")
-        metrics = {p.id: p.metric for p in self.parameters}
-        used: set[str] = set()
-        for text in self.conditions():
-            # The field of a condition comes before its first ":".
-            field = text.split(":", 1)[0].strip()
-            for name in parameters_in(text):
-                if name not in metrics:
-                    raise ValueError(f"graph {self.id}: no parameter {name}")
-                if metrics[name] != field:
-                    raise ValueError(
-                        f"graph {self.id}: parameter {name} is a value of "
-                        f"{metrics[name]}, not of {field}"
-                    )
-                used.add(name)
-        unused = set(metrics) - used
-        if unused:
-            raise ValueError(f"graph {self.id}: parameters {sorted(unused)} unused")
+        # A viewer's values come by graph, then by parameter id.
+        _check_unique(
+            [p.id for line in self.lines for p in line.parameters],
+            f"graph {self.id}: parameter",
+        )
         return self
 
     def conditions(self) -> list[str]:
         """Every condition of the graph's lines."""
-        return [text for line in self.lines for text in [*line.filters, *line.match]]
+        return [text for line in self.lines for text in line.conditions()]
 
     def defaults(self) -> dict[str, float]:
-        return {p.id: p.value for p in self.parameters}
+        """The values of its lines' parameters, until a viewer changes them."""
+        return {p.id: p.value for line in self.lines for p in line.parameters}
 
 
 class TimeseriesView(_ViewBase):

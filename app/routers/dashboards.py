@@ -36,7 +36,7 @@ class SeriesRequest(BaseModel):
     # How many days back from now. Left out: the view's days. null: from the
     # first entry.
     days: int | None = Field(default=None, ge=1)
-    # By graph id, values of the graph's parameters, by id. One left out
+    # By graph id, values of its lines' parameters, by id. One left out
     # takes its default.
     parameters: dict[str, dict[str, float]] = {}
 
