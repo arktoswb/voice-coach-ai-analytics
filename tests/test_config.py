@@ -161,3 +161,15 @@ def test_a_line_without_the_field_its_aggregate_needs_fails(
     path.write_text(json.dumps(data))
     with pytest.raises(ConfigError, match="needs a field"):
         load_config(configs_copy, env_file=None)
+
+
+@pytest.mark.parametrize("column", ["event", "nothing"])
+def test_flatten_takes_only_json_fields_of_telemetry(
+    configs_copy: Path, column: str
+) -> None:
+    path = configs_copy / "metrics.json"
+    data = json.loads(path.read_text())
+    data["telemetry_events"]["flatten"][column] = "x"
+    path.write_text(json.dumps(data))
+    with pytest.raises(ConfigError, match=f"{column} is no JSON field"):
+        create_app(load_config(configs_copy, env_file=None))

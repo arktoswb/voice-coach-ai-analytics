@@ -398,12 +398,23 @@ class Aggregate(StrEnum):
     RETENTION = "retention"
 
 
+class SeriesEnd(StrEnum):
+    """Where an entity's time series end."""
+
+    # At the bucket of now: a bucket without entries is a true zero.
+    NOW = "now"
+    # At the bucket of the last entry: later buckets have no data yet, such
+    # as Historic Data's days not frozen yet.
+    LAST_ENTRY = "last_entry"
+
+
 class MetricsEntity(_Model):
     description: str
     # The metadata field that places an entry in time.
     time_field: str
     # The field whose distinct values tables and lines count, such as users.
     distinct_field: str | None
+    series_end: SeriesEnd
     # Fields the loader puts in an entry's details, shown only when the entry
     # is opened, never aggregated.
     detail_fields: list[str]
@@ -460,6 +471,14 @@ class ResultCache(_Model):
     max_results: int = Field(ge=0)
 
 
+class CsvConfig(_Model):
+    description: str
+    # A text cell starting with one of these gets escape in front, so a
+    # spreadsheet shows it as text instead of running it as a formula.
+    formula_prefixes: list[str] = Field(min_length=1)
+    escape: str = Field(min_length=1)
+
+
 class MetricsConfig(_Model):
     """configs/metrics.json"""
 
@@ -470,6 +489,7 @@ class MetricsConfig(_Model):
     user_prefix: str
     cache: ResultCache
     logs_page: LogsPage
+    csv: CsvConfig
     time_series: TimeSeriesConfig
     entities: dict[str, MetricsEntity]
     telemetry_events: TelemetryEntries

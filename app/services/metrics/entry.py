@@ -84,8 +84,12 @@ def _categorize(values: list[Value], count: int) -> Category:
     if len(distinct) == 1:
         # Present in some entries only: present or not is a group.
         return Category.SAME if len(values) == count else Category.GROUP
+    # A time when every value is one, repeated or not: a summary compares
+    # them all to find the range.
+    if all(map(is_timestamp, values)):
+        return Category.TIMESTAMP
     if len(distinct) == len(values):
-        return Category.TIMESTAMP if is_timestamp(values[0]) else Category.UNIQUE
+        return Category.UNIQUE
     return Category.GROUP
 
 

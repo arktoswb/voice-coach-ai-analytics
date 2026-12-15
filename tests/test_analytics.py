@@ -10,7 +10,13 @@ import httpx2
 import pytest
 from fastapi.testclient import TestClient
 
-from app.core.config import AppConfig, LogsView, TableView, TimeseriesView
+from app.core.config import (
+    AppConfig,
+    LogsView,
+    SeriesEnd,
+    TableView,
+    TimeseriesView,
+)
 from app.services.metrics.aggregate import SIZE_COUNT
 from tests.services.fake_feed import (
     FakeFeed,
@@ -172,6 +178,18 @@ def test_an_experiment_run_groups_its_control_and_variant_calls(
     assert failed == {"control": 0, "fast": 1}
 
 
+def test_every_entry_the_logs_list_opens_by_its_name(
+    client: TestClient, analytics_config: AppConfig
+) -> None:
+    for entity in analytics_config.metrics.entities:
+        entries = post(client, f"/analytics/{entity}/logs", {})["entries"]
+        assert entries, entity
+        for entry in entries:
+            response = client.get(f"/analytics/{entity}/logs/{entry['name']}")
+            assert response.status_code == 200, (entity, entry["name"])
+            assert response.json()["name"] == entry["name"]
+
+
 def test_table_csv(client: TestClient) -> None:
     response = client.post(
         "/analytics/users/table/csv", json={"slices": ["user_id"], "columns": ["name"]}
@@ -179,6 +197,22 @@ def test_table_csv(client: TestClient) -> None:
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/csv")
     assert sorted(response.text.splitlines()) == ["1,Anna", "2,Ben", "user_id,name"]
+
+
+def test_table_csv_escapes_formulas_users_wrote(
+    client: TestClient, feed: FakeFeed, analytics_config: AppConfig
+) -> None:
+    settings = analytics_config.metrics.csv
+    name = settings.formula_prefixes[0] + "HYPERLINK(1)"
+    feed.upsert("contact_messages", 2, {**contact_message(None, NOW), "name": name})
+    client.post("/feed/pull")
+    response = client.post(
+        "/analytics/contact_messages/table/csv",
+        json={"slices": ["name"], "columns": ["size/count"]},
+    )
+    rows = response.text.splitlines()[1:]
+    assert any(row.startswith(settings.escape + name + ",") for row in rows)
+    assert not any(row.startswith(name) for row in rows)
 
 
 def test_timeseries_of_an_entity(client: TestClient) -> None:
@@ -261,6 +295,52 @@ def test_every_configured_view_answers(
                         "entry_order": view.entry_order,
                     },
                 )
+
+
+def test_historic_series_end_at_the_last_frozen_day(
+    client: TestClient, analytics_config: AppConfig
+) -> None:
+    entity = next(
+        e
+        for e, s in analytics_config.metrics.entities.items()
+        if s.series_end is SeriesEnd.LAST_ENTRY
+    )
+    answer = post(
+        client,
+        f"/analytics/{entity}/timeseries",
+        {"granularity": "day", "lines": [{"label": "n", "aggregate": "count"}]},
+    )
+    yesterday = datetime.combine(TODAY - timedelta(days=1), datetime.min.time(), UTC)
+    assert answer["buckets"][-1] == yesterday.isoformat()
+    assert 0 not in answer["lines"][0]["values"]
+
+
+def test_a_view_reads_one_dataset_for_all_its_graphs(
+    client: TestClient, analytics_config: AppConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dashboard, view = next(
+        (d, v)
+        for d in analytics_config.dashboards.dashboards
+        for v in d.views
+        if isinstance(v, TimeseriesView) and len(v.graphs) > 1
+    )
+    store = client.app.state.metrics_store  # type: ignore[attr-defined]
+    store.invalidate()
+    read = store.dataset
+    calls: list[str] = []
+
+    def dataset(entity: str) -> Any:
+        calls.append(entity)
+        found = read(entity)
+        # A pull lands while the view is computed: later graphs would read
+        # new data if they read again.
+        store.invalidate()
+        return found
+
+    monkeypatch.setattr(store, "dataset", dataset)
+    answer = post(client, f"/dashboards/{dashboard.id}/views/{view.id}/series", {})
+    assert len(answer["graphs"]) == len(view.graphs)
+    assert calls == [view.entity]
 
 
 def test_view_series_take_the_viewers_filters_and_days(

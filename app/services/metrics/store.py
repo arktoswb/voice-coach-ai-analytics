@@ -17,6 +17,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from sqlalchemy import JSON
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import AppConfig, ConfigError, MetricsEntity
@@ -52,8 +53,11 @@ def check_config(config: AppConfig) -> None:
         )
     columns = table_of(TelemetryEvent).columns
     for column in metrics.telemetry_events.flatten:
-        if column not in columns:
-            raise ConfigError(f"metrics.json, flatten: no telemetry field {column}")
+        # Only a JSON field is an object to flatten.
+        if column not in columns or not isinstance(columns[column].type, JSON):
+            raise ConfigError(
+                f"metrics.json, flatten: {column} is no JSON field of telemetry"
+            )
     for dashboard in config.dashboards.dashboards:
         for view in dashboard.views:
             texts = list(view.filters)

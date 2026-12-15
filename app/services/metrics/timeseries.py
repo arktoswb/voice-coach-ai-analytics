@@ -2,8 +2,10 @@
 
 Buckets are aligned to an origin, so a week bucket always starts on the
 origin's weekday at its time, in UTC. The series runs from the first bucket
-of the range to the bucket of now, with every bucket in between, so a chart
-shows the days without entries too.
+of the range to its end, with every bucket in between, so a chart shows the
+days without entries too. It ends at the bucket of now, or, for data that
+comes later such as Historic Data, at the bucket of the last entry, so the
+buckets not filled yet do not show as zero. days counts back from the end.
 
 Each line takes the entries that match its filters and computes, for each
 bucket, one aggregate of them:
@@ -18,12 +20,17 @@ bucket, one aggregate of them:
 
 A line with slice_field becomes one line per value of that field, the most
 frequent first. Past max_slices, the rest are summed up as one more line.
+Each sliced line has slice, its label, and slice_kind: value for a value of
+the field, missing for the entries without one, labeled missing_slice, and
+other for the rest summed up, labeled other_slice. A real value equal to one
+of those labels stays a line of its own.
 """
 
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from dataclasses import field as default
 from datetime import UTC, datetime, timedelta
+from enum import StrEnum
 from typing import Any
 
 from app.core.config import Aggregate
@@ -34,6 +41,18 @@ from app.services.metrics.entry import Entry, text
 NEEDS_FIELD = {Aggregate.SUM, Aggregate.MEAN, Aggregate.MIN, Aggregate.MAX}
 # Aggregates of distinct values, by default of the entity's distinct field.
 DISTINCT = {Aggregate.DISTINCT, Aggregate.RETURNING, Aggregate.RETENTION}
+
+
+class SliceKind(StrEnum):
+    VALUE = "value"
+    MISSING = "missing"
+    OTHER = "other"
+
+
+# A sliced line's key: its kind, and the field's value for kind value.
+SliceKey = tuple[SliceKind, str | None]
+# Lines by key, then entries by bucket.
+Sliced = dict[SliceKey | None, dict[int, list[Entry]]]
 
 
 @dataclass(frozen=True)
@@ -51,9 +70,11 @@ class Buckets:
     origin: datetime
     seconds: float
     now: datetime
-    # How far back from now, or None for all entries.
+    # How far back from the end, or None for all entries.
     days: int | None
     max_buckets: int
+    # End at the last entry's bucket instead of now's.
+    end_at_last_entry: bool = False
 
     def index(self, time: datetime) -> int:
         return int((time - self.origin).total_seconds() // self.seconds)
@@ -128,9 +149,14 @@ def create_series(
         for e in keep(entries, parse(params.filters))
         if (time := entry_time(e, time_field)) is not None
     ]
-    last = buckets.index(buckets.now)
+    end = buckets.now
+    if buckets.end_at_last_entry:
+        if not timed:
+            return {"buckets": [], "lines": []}
+        end = max(t for t, _ in timed)
+    last = buckets.index(end)
     if buckets.days is not None:
-        first = buckets.index(buckets.now - timedelta(days=buckets.days))
+        first = buckets.index(end - timedelta(days=buckets.days))
     else:
         first = min((buckets.index(t) for t, _ in timed), default=last)
     first = max(first, last - buckets.max_buckets + 1)
@@ -157,44 +183,68 @@ def _line(
     filters = parse(line.filters)
     # By slice, then by bucket. The bucket before first is kept for returning
     # and retention.
-    found: dict[str | None, dict[int, list[Entry]]] = {}
+    found: Sliced = {}
     for time, entry in timed:
         index = params.buckets.index(time)
         if not first - 1 <= index <= last or not keep([entry], filters):
             continue
-        name = None
+        key: SliceKey | None = None
         if line.slice_field is not None:
-            name = text(entry.value(line.slice_field)) or params.missing_slice
-        found.setdefault(name, {}).setdefault(index, []).append(entry)
+            shown = text(entry.value(line.slice_field))
+            kind = SliceKind.MISSING if shown is None else SliceKind.VALUE
+            key = (kind, shown)
+        found.setdefault(key, {}).setdefault(index, []).append(entry)
     if line.slice_field is not None:
-        found = _top(found, params.max_slices, params.other_slice)
+        found = _top(found, params.max_slices, first)
     elif not found:
         found = {None: {}}
     answer = []
-    for name, by_bucket in found.items():
+    for key, by_bucket in found.items():
         values = []
         for index in range(first, last + 1):
             value = _value(by_bucket.get(index, []), by_bucket.get(index - 1, []), line)
             values.append(None if value is None else round(value, params.precision))
-        answer.append({"label": line.label, "slice": name, "values": values})
+        answer.append(
+            {
+                "label": line.label,
+                "slice": _slice_label(key, params),
+                "slice_kind": None if key is None else key[0],
+                "values": values,
+            }
+        )
     return answer
 
 
-def _top(
-    found: dict[str | None, dict[int, list[Entry]]], most: int, other: str
-) -> dict[str | None, dict[int, list[Entry]]]:
-    """The most frequent slices, and the rest summed up as other."""
+def _slice_label(key: SliceKey | None, params: SeriesParams) -> str | None:
+    if key is None:
+        return None
+    kind, value = key
+    if kind is SliceKind.MISSING:
+        return params.missing_slice
+    if kind is SliceKind.OTHER:
+        return params.other_slice
+    return value
 
-    def size(name: str | None) -> int:
-        return sum(len(v) for v in found[name].values())
 
-    names = sorted(found, key=lambda n: (-size(n), n or ""))
-    top = {n: found[n] for n in names[:most]}
-    rest = names[most:]
+def _top(found: Sliced, most: int, first: int) -> Sliced:
+    """The slices most frequent in the buckets shown, from first on, and the
+    rest summed up as one more. The bucket before first, kept for returning
+    and retention, does not count."""
+
+    def size(key: SliceKey | None) -> int:
+        return sum(len(v) for i, v in found[key].items() if i >= first)
+
+    def order(key: SliceKey | None) -> tuple[int, str, str]:
+        kind, value = key or (SliceKind.VALUE, None)
+        return -size(key), kind, value or ""
+
+    keys = sorted(found, key=order)
+    top = {k: found[k] for k in keys[:most]}
+    rest = keys[most:]
     if rest:
         merged: dict[int, list[Entry]] = {}
-        for name in rest:
-            for index, members in found[name].items():
+        for key in rest:
+            for index, members in found[key].items():
                 merged.setdefault(index, []).extend(members)
-        top[other] = merged
+        top[(SliceKind.OTHER, None)] = merged
     return top

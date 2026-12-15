@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
-from app.core.config import AbsentMetrics, SortOrder
+from app.core.config import AbsentMetrics, CsvConfig, SortOrder
 from app.services.metrics.aggregate import (
     SIZE_COUNT,
     SIZE_DISTINCT,
@@ -75,28 +75,44 @@ class Table:
             "total_entries": self.total_entries,
         }
 
-    def csv(self) -> str:
-        """The table as CSV: a column per slice, then the value of each cell."""
+    def csv(self, settings: CsvConfig) -> str:
+        """The table as CSV: a column per slice, then the value of each cell.
+        Text that a spreadsheet would run as a formula is escaped."""
         out = io.StringIO()
         writer = csv.writer(out)
         names = [c["field"] for c in self.columns]
-        writer.writerow([*self.slices, *names])
+        writer.writerow([_safe(n, settings) for n in [*self.slices, *names]])
         for row in self.rows:
             cells = [row.summary.cell(n) or {} for n in names]
             writer.writerow(
                 [
-                    *(text(v) or "" for v in row.key.values()),
-                    *(_csv_value(c) for c in cells),
+                    *(_csv_text(v, settings) for v in row.key.values()),
+                    *(_csv_value(c, settings) for c in cells),
                 ]
             )
         return out.getvalue()
 
 
-def _csv_value(cell: dict[str, Any]) -> str:
+def _safe(value: str, settings: CsvConfig) -> str:
+    if value.startswith(tuple(settings.formula_prefixes)):
+        return settings.escape + value
+    return value
+
+
+def _csv_text(value: Value | None, settings: CsvConfig) -> str:
+    """A value as a cell: numbers as they are, text made safe."""
+    found = text(value) or ""
+    if isinstance(value, int | float) and not isinstance(value, bool):
+        return found
+    return _safe(found, settings)
+
+
+def _csv_value(cell: dict[str, Any], settings: CsvConfig) -> str:
     if "value" in cell:
-        return text(cell["value"]) or ""
+        return _csv_text(cell["value"], settings)
     if "min" in cell:
-        return f"{text(cell['min'])} to {text(cell['max'])}"
+        low, high = text(cell["min"]), text(cell["max"])
+        return _safe(f"{low} to {high}", settings)
     return ""
 
 
@@ -142,7 +158,7 @@ def create_table(
                 found, categories, params.absent_metrics, distinct_field, precision
             ),
         )
-        for key, found in group(kept, slices).items()
+        for key, found in group(kept, slices)
     ]
     names = params.columns or _all_columns(rows, distinct_field)
     if params.sort_by is not None:

@@ -5,9 +5,9 @@ from dataclasses import asdict
 from datetime import datetime, timedelta
 from typing import Any
 
-from app.core.config import AppConfig, SeriesLine, TimeseriesView
+from app.core.config import AppConfig, SeriesEnd, SeriesLine, TimeseriesView
 from app.services.metrics.logs import LogsParams, create_logs
-from app.services.metrics.store import MetricsStore
+from app.services.metrics.store import Dataset, MetricsStore
 from app.services.metrics.table import Table, TableParams, create_table
 from app.services.metrics.timeseries import Buckets, Line, SeriesParams, create_series
 
@@ -51,7 +51,7 @@ def entry(store: MetricsStore, entity: str, name: str) -> dict[str, Any] | None:
     return None if found is None else found.public(with_details=True)
 
 
-def series(
+def _series_plan(
     store: MetricsStore,
     config: AppConfig,
     entity: str,
@@ -60,9 +60,9 @@ def series(
     days: int | None,
     lines: list[SeriesLine],
     now: datetime,
-) -> dict[str, Any]:
-    """ValueError when the granularity is unknown or a filter is not a valid
-    condition."""
+) -> tuple[SeriesParams, dict[str, Any]]:
+    """The parameters of one series, and its key in the store. ValueError
+    when the granularity is unknown."""
     settings = config.metrics.time_series
     seconds = settings.granularities.get(granularity)
     if seconds is None:
@@ -76,6 +76,7 @@ def series(
         now=now,
         days=days,
         max_buckets=settings.max_buckets,
+        end_at_last_entry=store.settings(entity).series_end is SeriesEnd.LAST_ENTRY,
     )
     params = SeriesParams(
         buckets=buckets,
@@ -96,27 +97,43 @@ def series(
         missing_slice=settings.missing_slice,
         precision=config.metrics.round_precision,
     )
-
-    def compute() -> dict[str, Any]:
-        data = store.dataset(entity)
-        return create_series(
-            data.entries,
-            params,
-            data.settings.time_field,
-            data.settings.distinct_field,
-        )
-
     # The answer changes with now only when the first or the last bucket
     # changes.
     first = None if days is None else buckets.index(now - timedelta(days=days))
-    request = {
+    key = {
         "filters": filters,
         "granularity": granularity,
         "days": days,
         "lines": [line.model_dump() for line in lines],
         "range": [first, buckets.index(now)],
     }
-    return store.answer("series", entity, request, compute)
+    return params, key
+
+
+def _create(data: Dataset, params: SeriesParams) -> dict[str, Any]:
+    return create_series(
+        data.entries, params, data.settings.time_field, data.settings.distinct_field
+    )
+
+
+def series(
+    store: MetricsStore,
+    config: AppConfig,
+    entity: str,
+    filters: list[str],
+    granularity: str,
+    days: int | None,
+    lines: list[SeriesLine],
+    now: datetime,
+) -> dict[str, Any]:
+    """ValueError when the granularity is unknown or a filter is not a valid
+    condition."""
+    params, key = _series_plan(
+        store, config, entity, filters, granularity, days, lines, now
+    )
+    return store.answer(
+        "series", entity, key, lambda: _create(store.dataset(entity), params)
+    )
 
 
 def view_series(
@@ -127,14 +144,13 @@ def view_series(
     days: int | None,
     now: datetime,
 ) -> list[dict[str, Any]]:
-    """Each graph of the view, with the view's filters and these."""
-    return [
-        {
-            "id": graph.id,
-            "title": graph.title,
-            "description": graph.description,
-            "granularity": graph.granularity,
-            **series(
+    """Each graph of the view, with the view's filters and these. All graphs
+    are computed together from one dataset, so a pull in between cannot make
+    them show different data."""
+    plans = [
+        (
+            graph,
+            *_series_plan(
                 store,
                 config,
                 view.entity,
@@ -144,6 +160,22 @@ def view_series(
                 graph.lines,
                 now,
             ),
-        }
+        )
         for graph in view.graphs
     ]
+
+    def compute() -> list[dict[str, Any]]:
+        data = store.dataset(view.entity)
+        return [
+            {
+                "id": graph.id,
+                "title": graph.title,
+                "description": graph.description,
+                "granularity": graph.granularity,
+                **_create(data, params),
+            }
+            for graph, params, _ in plans
+        ]
+
+    key = [{"graph": graph.model_dump(), **key} for graph, _, key in plans]
+    return store.answer("view_series", view.entity, key, compute)

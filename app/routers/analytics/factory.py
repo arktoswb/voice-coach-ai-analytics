@@ -4,7 +4,8 @@
 - POST table/csv: the same table as CSV.
 - GET schema: the entity's fields and the options the other endpoints take.
 - POST logs: entries one by one, or grouped, a page at a time.
-- GET logs/{entry_id}: one entry with its details.
+- GET logs/{entry_id}: one entry with its details, by its name, which
+  may hold "/".
 - POST timeseries: lines over time buckets.
 
 Thin: each parses the request, asks app/services/metrics/views.py, and
@@ -93,7 +94,7 @@ def make_router(entity: str) -> APIRouter:
     ) -> Response:
         found = answer(lambda: views.table(store, config, entity, request.params()))
         return Response(
-            content=found.csv(),
+            content=found.csv(config.metrics.csv),
             media_type="text/csv",
             headers={"Content-Disposition": f'attachment; filename="{entity}.csv"'},
         )
@@ -134,7 +135,8 @@ def make_router(entity: str) -> APIRouter:
         )
         return answer(lambda: views.logs(store, config, entity, params))
 
-    @router.get("/logs/{entry_id}")
+    # path: an entry's name may hold "/", as Historic Data's day/metric/group.
+    @router.get("/logs/{entry_id:path}")
     def log_entry(entry_id: str, store: MetricsStoreDep) -> dict[str, Any]:
         found = views.entry(store, entity, entry_id)
         if found is None:

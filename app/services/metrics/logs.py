@@ -57,7 +57,7 @@ def create_logs(
     if not groups:
         answer["entries"] = [e.public(with_details=False) for e in kept[page]]
         return answer
-    found = list(group(kept, groups).items())
+    found = group(kept, groups)
     found.sort(key=lambda item: latest(item[1], time_field), reverse=True)
     newest_first = params.entry_order is EntryOrder.NEWEST_FIRST
     answer["total_groups"] = len(found)

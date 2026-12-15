@@ -72,7 +72,7 @@ class Condition:
         if self.operator is Operator.PRESENT:
             return self.field
         if self.operator is Operator.RANGE:
-            low, high = _quote(self.low or ""), _quote(self.high or "")
+            low, high = ("" if b is None else _quote(b) for b in (self.low, self.high))
             return f"{self.field}:range:{low}:{high}"
         return f"{self.field}:{self.operator}:{','.join(map(_quote, self.values))}"
 
@@ -92,7 +92,16 @@ def _compare(a: str, b: str) -> int:
 
 
 def _quote(value: str) -> str:
-    return f"({value})" if any(c in value for c in ":,;") else value
+    """The value in parentheses when parsing it bare would change it: it
+    holds a separator, is empty, has spaces around it, or is in parentheses
+    itself."""
+    needed = (
+        any(c in value for c in ":,;")
+        or not value
+        or value != value.strip()
+        or (value.startswith("(") and value.endswith(")"))
+    )
+    return f"({value})" if needed else value
 
 
 def _split(text: str, separator: str) -> list[str]:

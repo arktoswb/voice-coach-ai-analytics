@@ -5,7 +5,13 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from app.core.config import AbsentMetrics, Aggregate, EntryOrder, SortOrder
+from app.core.config import (
+    AbsentMetrics,
+    Aggregate,
+    CsvConfig,
+    EntryOrder,
+    SortOrder,
+)
 from app.services.metrics.aggregate import SIZE_COUNT, SIZE_DISTINCT
 from app.services.metrics.conditions import Operator, keep, parse, parse_one
 from app.services.metrics.entry import Category, Entry, categorize
@@ -17,6 +23,7 @@ from app.services.metrics.timeseries import Buckets, Line, SeriesParams, create_
 ORIGIN = datetime(1970, 1, 5, tzinfo=UTC)
 DAY = 86400.0
 NOW = datetime(2026, 12, 10, 12, tzinfo=UTC)
+CSV = CsvConfig(description="", formula_prefixes=["=", "-", "@"], escape="'")
 
 
 def call(
@@ -75,6 +82,24 @@ def test_parse_refuses_a_wrong_condition(text: str) -> None:
         parse_one(text)
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "f:in:()",
+        "f:in:( a )",
+        "f:in:((x))",
+        "f:in:(a:b),c",
+        "f:not_in:(),x",
+        "f:range:( 1):",
+        "f:range::((2))",
+        "f",
+    ],
+)
+def test_a_condition_reads_back_from_its_text(text: str) -> None:
+    condition = parse_one(text)
+    assert parse_one(str(condition)) == condition
+
+
 def test_conditions_compare_text_booleans_and_numbers() -> None:
     assert parse_one("ok:in:true").matches(True)
     assert parse_one("n:in:3").matches(3.0)
@@ -91,9 +116,30 @@ def test_keep_applies_every_filter() -> None:
 
 def test_categorize_tells_groups_times_and_unique_values() -> None:
     assert CATEGORIES["agent"] is Category.GROUP
-    assert CATEGORIES["time"] is Category.GROUP  # two calls share a time
-    assert categorize(ENTRIES[:2])["time"] is Category.TIMESTAMP
+    # Two calls share a time: still a time.
+    assert CATEGORIES["time"] is Category.TIMESTAMP
     assert CATEGORIES["ok"] is Category.GROUP  # present in some only
+    mixed = [Entry("a", {"d": "2026-12-01"}, {}), Entry("b", {"d": True}, {})]
+    assert categorize(mixed)["d"] is Category.UNIQUE
+
+
+def test_table_shows_the_range_of_a_time_with_repeated_values() -> None:
+    table = create_table(
+        ENTRIES, CATEGORIES, TableParams(columns=["time"]), None, 2
+    ).public()
+    cell = table["rows"][0]["cells"]["time"]
+    assert (cell["min"], cell["max"], cell["n"]) == (
+        (NOW - timedelta(days=2)).isoformat(),
+        NOW.isoformat(),
+        len(ENTRIES),
+    )
+    assert "time" not in table["slice_candidates"]
+
+
+def test_table_sums_up_a_field_mixing_a_time_and_a_boolean() -> None:
+    mixed = [Entry("a", {"d": "2026-12-01"}, {}), Entry("b", {"d": True}, {})]
+    table = create_table(mixed, categorize(mixed), TableParams(), None, 2)
+    assert "d" not in table.rows[0].summary.metadata
 
 
 # Table
@@ -131,6 +177,22 @@ def test_table_slices_into_rows_and_sums_them_up() -> None:
     assert "agent" not in answer["slice_candidates"]
 
 
+def test_table_keeps_true_and_1_apart_as_filters_do() -> None:
+    entries = [
+        Entry("a", {"x": True}, {}),
+        Entry("b", {}, {"x": 1.0}),
+        Entry("c", {}, {"x": 1.0}),
+    ]
+    table = create_table(
+        entries, categorize(entries), TableParams(slices=["x"]), None, 2
+    )
+    counts = {
+        repr(r.key["x"]): r.summary.metrics[SIZE_COUNT]["value"] for r in table.rows
+    }
+    assert counts == {"True": 1, "1.0": 2}
+    assert len(keep(entries, parse(["x:in:true"]))) == 1
+
+
 def test_table_leaves_out_a_metric_some_entries_lack_by_default() -> None:
     table = create_table(
         ENTRIES,
@@ -154,8 +216,29 @@ def test_table_without_slices_has_one_row_and_a_csv() -> None:
         precision=2,
     )
     assert len(table.rows) == 1
-    lines = table.csv().splitlines()
+    lines = table.csv(CSV).splitlines()
     assert lines == ["agent,latency", "create,200"]
+
+
+def test_csv_escapes_text_a_spreadsheet_would_run_and_keeps_numbers() -> None:
+    entries = [
+        Entry("a", {"name": "=HYPERLINK(1)", "-x": "@me"}, {"n": -3.0}),
+        Entry("b", {"name": "Anna", "-x": "ok"}, {"n": -3.0}),
+    ]
+    table = create_table(
+        entries,
+        categorize(entries),
+        TableParams(slices=["name"], columns=["-x", "n"]),
+        None,
+        2,
+    )
+    assert table.csv(CSV).splitlines() == [
+        "name,'-x,n",
+        "'=HYPERLINK(1),'@me,-3",
+        "Anna,ok,-3",
+    ]
+    # The JSON answer keeps the text as it is.
+    assert table.rows[0].key["name"] == "=HYPERLINK(1)"
 
 
 def test_table_refuses_a_wrong_filter() -> None:
@@ -214,13 +297,26 @@ def test_series_has_every_bucket_up_to_now() -> None:
         (start - timedelta(days=n)).isoformat() for n in (3, 2, 1, 0)
     ]
     assert answer["lines"] == [
-        {"label": "Calls", "slice": None, "values": [0, 1, 2, 1]}
+        {"label": "Calls", "slice": None, "slice_kind": None, "values": [0, 1, 2, 1]}
     ]
 
 
 def test_series_without_days_starts_at_the_first_entry() -> None:
     answer = series([Line("Calls", Aggregate.COUNT)], days=None)
     assert len(answer["buckets"]) == 3  # type: ignore[arg-type]
+
+
+def test_series_can_end_at_the_last_entry_instead_of_now() -> None:
+    later = NOW + timedelta(days=5)
+    params = SeriesParams(
+        buckets=Buckets(ORIGIN, DAY, later, 3, 100, end_at_last_entry=True),
+        lines=[Line("Calls", Aggregate.COUNT)],
+    )
+    answer = create_series(ENTRIES, params, "time", None)
+    assert answer["buckets"][-1] == NOW.replace(hour=0).isoformat()
+    assert answer["lines"][0]["values"] == [0, 1, 2, 1]
+    empty = create_series([], params, "time", None)
+    assert empty == {"buckets": [], "lines": []}
 
 
 def test_series_aggregates_numbers_with_gaps() -> None:
@@ -265,6 +361,47 @@ def test_series_slices_the_most_frequent_values_and_sums_up_the_rest() -> None:
     assert [(line["slice"], line["values"]) for line in lines] == [  # type: ignore[attr-defined]
         ("create", [0, 1, 1, 0]),
         ("other", [0, 0, 1, 1]),
+    ]
+
+
+def test_slices_rank_by_the_buckets_shown_only() -> None:
+    before = NOW - timedelta(days=4)  # the bucket before a 3 day chart
+    entries = [
+        *(call(f"b{n}", "busy_before", before) for n in range(5)),
+        call("s", "shown", NOW),
+    ]
+    params = SeriesParams(
+        buckets=Buckets(ORIGIN, DAY, NOW, 3, 100),
+        lines=[Line("Calls", Aggregate.COUNT, slice_field="agent")],
+        max_slices=1,
+    )
+    lines = create_series(entries, params, "time", None)["lines"]
+    assert [line["slice"] for line in lines] == ["shown", "other"]
+
+
+def test_slices_named_like_other_or_missing_stay_their_own_lines() -> None:
+    entries = [
+        *(call(f"o{n}", "other", NOW) for n in range(3)),
+        *(call(f"n{n}", "none", NOW) for n in range(2)),
+        call("e", "", NOW),
+        Entry("m", {"time": NOW.isoformat()}, {}),
+        call("x", "rare", NOW),
+    ]
+    params = SeriesParams(
+        buckets=Buckets(ORIGIN, DAY, NOW, 0, 100),
+        lines=[Line("Calls", Aggregate.COUNT, slice_field="agent")],
+        max_slices=4,
+        other_slice="other",
+        missing_slice="none",
+    )
+    lines = create_series(entries, params, "time", None)["lines"]
+    found = [(line["slice_kind"], line["slice"], line["values"]) for line in lines]
+    assert found == [
+        ("value", "other", [3]),
+        ("value", "none", [2]),
+        ("missing", "none", [1]),
+        ("value", "", [1]),
+        ("other", "other", [1]),
     ]
 
 

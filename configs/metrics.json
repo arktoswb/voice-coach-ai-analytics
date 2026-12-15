@@ -1,5 +1,5 @@
 {
-  "description": "The metrics behind the dashboard views. Each entity here has a loader in app/services/metrics/loaders/ that turns the analytics DB's rows into entries: metadata to filter, slice and group by, metrics to aggregate, and details shown only when one entry is opened. Built for small data: every request works on all of an entity's entries in memory, so views slow down once an entity holds thousands of entries. round_precision: decimals kept in aggregated numbers. user_prefix: the prefix of the fields that describe an entry's user while the user exists, such as user/name.",
+  "description": "The metrics behind the dashboard views. Each entity here has a loader in app/services/metrics/loaders/ that turns the analytics DB's rows into entries: metadata to filter, slice and group by, metrics to aggregate, and details shown only when one entry is opened. Built for small data: every request works on all of an entity's entries in memory, so views slow down once an entity holds thousands of entries. By entity: time_field places an entry in time, distinct_field is the field whose distinct values are counted, such as users, detail_fields are shown only when an entry is opened, and series_end is where its time series end: now, where an empty bucket is a true zero, or last_entry, for data that comes later, such as Historic Data whose days are frozen only once over. round_precision: decimals kept in aggregated numbers. user_prefix: the prefix of the fields that describe an entry's user while the user exists, such as user/name.",
   "round_precision": 2,
   "user_prefix": "user",
   "cache": {
@@ -10,6 +10,11 @@
     "description": "How many entries, or groups of entries, one logs answer holds: default when the request gives none, and the most it may ask for.",
     "default": 50,
     "max": 500
+  },
+  "csv": {
+    "description": "Table CSV exports hold text users wrote, such as names and messages. A spreadsheet runs a cell starting with = + - or @ (or a tab or carriage return) as a formula, so a text cell starting with one of formula_prefixes gets escape in front, which spreadsheets show as text. Numbers are written as they are.",
+    "formula_prefixes": ["=", "+", "-", "@", "\t", "\r"],
+    "escape": "'"
   },
   "time_series": {
     "description": "Time buckets start at bucket_origin plus a whole number of buckets, in UTC; the origin is a Monday, so weeks start on Monday. granularities: bucket sizes in seconds, by the name graphs use. max_buckets: the most buckets one series has; older ones are left out. A line sliced by a field shows its max_slices most frequent values, and the rest summed up as other_slice. missing_slice names the entries without a value. retention_min_previous: a retention line is null in a bucket whose previous bucket had fewer distinct values than this.",
@@ -29,36 +34,42 @@
       "description": "One entry per user: settings, and totals of artifacts, coach sessions, telemetry and agent calls.",
       "time_field": "created_at",
       "distinct_field": "user_id",
+      "series_end": "now",
       "detail_fields": []
     },
     "telemetry_events": {
       "description": "One entry per telemetry event, with its client system, states and event data flattened into fields, and its user's settings.",
       "time_field": "time_server",
       "distinct_field": "user_id",
+      "series_end": "now",
       "detail_fields": []
     },
     "agent_calls": {
       "description": "One entry per agent call. Its input, model input and output are details. run_id ties an experiment's control call to its variant calls.",
       "time_field": "created_at",
       "distinct_field": "user_id",
+      "series_end": "now",
       "detail_fields": ["input", "model_input", "output"]
     },
     "feature_requests": {
       "description": "One entry per feature request, with its user's name while the user exists.",
       "time_field": "created_at",
       "distinct_field": "user_id",
+      "series_end": "now",
       "detail_fields": []
     },
     "contact_messages": {
       "description": "One entry per contact message, with its user's name while the user exists.",
       "time_field": "created_at",
       "distinct_field": "user_id",
+      "series_end": "now",
       "detail_fields": []
     },
     "historic": {
       "description": "Historic Data: one entry per frozen day, metric of configs/historic.json and group, with its count.",
       "time_field": "day",
       "distinct_field": null,
+      "series_end": "last_entry",
       "detail_fields": []
     }
   },

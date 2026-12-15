@@ -34,15 +34,25 @@ class Summary:
         return {"metadata": self.metadata, "metrics": self.metrics}
 
 
+Key = tuple[Value | None, ...]
+
+
+def _typed(value: Value | None) -> tuple[bool, Value | None]:
+    """A value as a group key: True and 1 are equal in Python, but conditions
+    tell them apart, so groups do too."""
+    return isinstance(value, bool), value
+
+
 def group(
     entries: Sequence[Entry], slices: list[Condition]
-) -> dict[tuple[Value | None, ...], list[Entry]]:
-    """The entries by their values of the slices, in the order first seen."""
-    groups: dict[tuple[Value | None, ...], list[Entry]] = {}
+) -> list[tuple[Key, list[Entry]]]:
+    """The entries by their values of the slices, in the order first seen:
+    each group's values, and its entries."""
+    groups: dict[tuple[tuple[bool, Value | None], ...], tuple[Key, list[Entry]]] = {}
     for entry in entries:
         key = tuple(s.slice_value(entry) for s in slices)
-        groups.setdefault(key, []).append(entry)
-    return groups
+        groups.setdefault(tuple(map(_typed, key)), (key, []))[1].append(entry)
+    return list(groups.values())
 
 
 def _numeric(value: Value) -> bool:
