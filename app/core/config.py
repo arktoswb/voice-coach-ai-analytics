@@ -8,6 +8,7 @@ app.core.deps), never by reading files itself.
 """
 
 import json
+import logging
 import re
 from datetime import date
 from enum import StrEnum
@@ -176,6 +177,32 @@ class DatabaseConfig(_Model):
         return self.url
 
 
+def _check_log_level(name: str) -> str:
+    if not isinstance(logging.getLevelNamesMapping().get(name), int):
+        raise ValueError(f"{name!r} is not a log level name, such as WARNING")
+    return name
+
+
+def log_level(name: str) -> int:
+    """The number of a log level name the config checked."""
+    return logging.getLevelNamesMapping()[name]
+
+
+class SourceServicePaths(_Model):
+    description: str
+    changes: str
+    acknowledge: str
+    snapshot: str
+    # Holds {entity}, replaced by the entity's name.
+    snapshot_entity: str
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if "{entity}" not in self.snapshot_entity:
+            raise ValueError("paths.snapshot_entity must hold {entity}")
+        return self
+
+
 class SourceServiceConfig(_Model):
     description: str
     url: str
@@ -184,6 +211,7 @@ class SourceServiceConfig(_Model):
     client_version_header: str
     health_path: str
     request_timeout_seconds: float = Field(gt=0)
+    paths: SourceServicePaths
 
     @model_validator(mode="after")
     def _check(self) -> Self:
@@ -201,6 +229,22 @@ class ChangeFeedPage(_Model):
     limit: int = Field(ge=1)
 
 
+class RebuildErrorCodes(_Model):
+    description: str
+    codes: list[str] = Field(min_length=1)
+
+
+class PullConfig(_Model):
+    description: str
+    on_timer: bool
+    failed_log_level: str
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        _check_log_level(self.failed_log_level)
+        return self
+
+
 class ChangeFeedConfig(_Model):
     """configs/system/change_feed.json"""
 
@@ -208,8 +252,111 @@ class ChangeFeedConfig(_Model):
     source_service: SourceServiceConfig
     key_header: str
     key_secret: str
+    rebuild_error_codes: RebuildErrorCodes
     refresh_interval_seconds: float = Field(gt=0)
+    pull: PullConfig
     page: ChangeFeedPage
+
+
+# configs/entities.json
+
+
+class UserDeleteAction(StrEnum):
+    DELETE = "delete"
+    SET_NULL = "set_null"
+
+
+class UserDeleteRule(_Model):
+    entity: str
+    field: str
+    action: UserDeleteAction
+
+
+class EntitiesConfig(_Model):
+    description: str
+    # By the name of an entity here, its name in the service's feed, when the
+    # two differ.
+    feed_names: dict[str, str]
+    # By entity, the payload fields this repo keeps. Any other is skipped.
+    stored: dict[str, list[str]]
+    # The entity of the service's users.
+    users: str
+    user_delete: list[UserDeleteRule]
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        _check_unique([r.entity for r in self.user_delete], "user_delete entity")
+        for entity, fields in self.stored.items():
+            _check_unique(fields, f"stored {entity} field")
+        if self.users not in self.stored:
+            raise ValueError(f"users names no entity of stored: {self.users}")
+        if self.users in {r.entity for r in self.user_delete}:
+            raise ValueError("user_delete cannot name the users entity")
+        unknown = sorted(set(self.feed_names) - set(self.stored))
+        if unknown:
+            raise ValueError(f"feed_names: no entity {unknown} in stored")
+        _check_unique([self.feed_name(e) for e in self.stored], "feed name")
+        return self
+
+    def feed_name(self, entity: str) -> str:
+        """The service's name in the feed of the entity named so here."""
+        return self.feed_names.get(entity, entity)
+
+    def entity_of_feed(self, name: str) -> str:
+        """The name here of the entity the service's feed names so."""
+        found = [e for e, n in self.feed_names.items() if n == name]
+        return found[0] if found else name
+
+
+# configs/historic.json
+
+
+class HistoricCount(StrEnum):
+    TOTAL = "total"
+    IN_PERIOD = "in_period"
+    DISTINCT = "distinct"
+
+
+class HistoricMetric(_Model):
+    id: str
+    description: str
+    entity: str
+    time_field: str
+    count: HistoricCount
+    distinct_field: str | None = None
+    group_by: str | None = None
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        distinct = self.count is HistoricCount.DISTINCT
+        if distinct != (self.distinct_field is not None):
+            raise ValueError(
+                f"metric {self.id}: distinct_field goes with count distinct, only"
+            )
+        return self
+
+
+class HistoricConfig(_Model):
+    description: str
+    start_date: date
+    missing_group: str
+    # By entity, the only fields group_by may use: categorical fields that
+    # never identify a person.
+    groupable: dict[str, list[str]]
+    metrics: list[HistoricMetric]
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        _check_unique([m.id for m in self.metrics], "historic metric")
+        for m in self.metrics:
+            if m.group_by is not None and m.group_by not in self.groupable.get(
+                m.entity, []
+            ):
+                raise ValueError(
+                    f"metric {m.id}: group_by {m.group_by} is not in "
+                    f"groupable of {m.entity}"
+                )
+        return self
 
 
 # configs/dashboards.json
@@ -274,6 +421,8 @@ class AppConfig(_Model):
     dashboard_server: DashboardServerConfig
     database: DatabaseConfig
     change_feed: ChangeFeedConfig
+    entities: EntitiesConfig
+    historic: HistoricConfig
     dashboards: DashboardsConfig
     secrets: Secrets
 
@@ -300,6 +449,8 @@ CONFIG_FILES: dict[str, tuple[str, type[BaseModel]]] = {
     "dashboard_server": ("system/dashboard_server.json", DashboardServerConfig),
     "database": ("system/database.json", DatabaseConfig),
     "change_feed": ("system/change_feed.json", ChangeFeedConfig),
+    "entities": ("entities.json", EntitiesConfig),
+    "historic": ("historic.json", HistoricConfig),
     "dashboards": ("dashboards.json", DashboardsConfig),
 }
 

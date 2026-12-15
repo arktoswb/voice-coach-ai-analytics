@@ -1,0 +1,24 @@
+{
+  "description": "The analytics data this repo keeps for its dashboard views, filled from the service's change feed and snapshot: one table per entity of the feed. feed_names: by the name of an entity here, its name in the service's feed, when the two differ; coach_session_logs is the feed's session_logs, so that a coach session is never confused with a telemetry session, which is one visit. stored is opt-in: by entity, the payload fields to keep, each one used by a view. Any other field the service sends is skipped. A field listed here and missing from a payload is an error. Each entity's table has exactly these fields as columns, next to its id; startup fails when they disagree. To keep a new field, list it, add its column in a migration, and rebuild from the snapshot. users names the entity of the service's users. user_delete says what happens here to the rows that name a user when that user is deleted, matching the service: delete removes them, set_null keeps them without the user. The service's privacy rules decide what is kept: a rebuild copies its snapshot, so a row the service keeps would come back here anyway. To delete more here, change the service first. telemetry_events are kept only here, so a deleted user's events are removed here. Historic counts already frozen keep them.",
+  "feed_names": {
+    "coach_session_logs": "session_logs"
+  },
+  "stored": {
+    "users": ["created_at", "name", "theme", "voice_id"],
+    "artifacts": ["user_id", "created_at"],
+    "coach_session_logs": ["user_id", "created_at", "duration_seconds"],
+    "feature_requests": ["created_at", "user_id", "message"],
+    "contact_messages": ["created_at", "user_id", "name", "email", "message"],
+    "agent_calls": ["created_at", "agent", "experiment", "variant", "control_call_id", "prompt_variant", "route", "provider", "model", "status", "latency_ms", "tokens_input", "tokens_output", "input", "model_input", "output", "error", "source", "user_id"],
+    "telemetry_events": ["event", "emitter", "time_server", "time_user", "user_id", "session_id", "client_system", "client_version", "api_version", "state_before", "state_after", "event_data"]
+  },
+  "users": "users",
+  "user_delete": [
+    {"entity": "artifacts", "field": "user_id", "action": "delete"},
+    {"entity": "coach_session_logs", "field": "user_id", "action": "delete"},
+    {"entity": "telemetry_events", "field": "user_id", "action": "delete"},
+    {"entity": "feature_requests", "field": "user_id", "action": "set_null"},
+    {"entity": "contact_messages", "field": "user_id", "action": "set_null"},
+    {"entity": "agent_calls", "field": "user_id", "action": "set_null"}
+  ]
+}

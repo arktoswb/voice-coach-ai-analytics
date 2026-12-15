@@ -7,6 +7,7 @@ from fastapi import Depends, Request
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import AppConfig
+from app.services.change_feed.reader import Reader
 from app.services.source_service.client import SourceService
 
 
@@ -36,3 +37,12 @@ def get_source_service(request: Request) -> SourceService:
 
 
 SourceServiceDep = Annotated[SourceService, Depends(get_source_service)]
+
+
+def get_reader(request: Request) -> Reader:
+    """The change feed reader, shared by the timer and the pull endpoint."""
+    reader: Reader = request.app.state.reader
+    return reader
+
+
+ReaderDep = Annotated[Reader, Depends(get_reader)]
