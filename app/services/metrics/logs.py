@@ -2,20 +2,20 @@
 
 Without groups, the answer pages through the entries. With groups, such as
 by telemetry session, it pages through the groups, newest first by their
-latest entry, each with a summary and all its entries. Entries leave out
-their details: one entry is opened with its details by name.
+latest entry, each with a summary and all its entries, newest first. Entries
+leave out their details: one entry is opened with its details by name.
 """
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from app.core.config import AbsentMetrics, EntryOrder
+from app.core.config import AbsentMetrics
 from app.services.metrics.aggregate import (
-    by_time,
     group,
     group_candidates,
     latest,
+    newest_first,
     summarize,
 )
 from app.services.metrics.conditions import keep, parse
@@ -26,9 +26,6 @@ from app.services.metrics.entry import Category, Entry
 class LogsParams:
     filters: list[str] = field(default_factory=list)
     groups: list[str] = field(default_factory=list)
-    # The order of entries within a group. Groups, and entries without
-    # groups, always come newest first.
-    entry_order: EntryOrder = EntryOrder.NEWEST_FIRST
     offset: int = 0
     limit: int = 50
 
@@ -44,7 +41,7 @@ def create_logs(
     """ValueError when a filter or group is not a valid condition."""
     filters = parse(params.filters)
     groups = parse(params.groups)
-    kept = by_time(keep(entries, filters), time_field, newest_first=True)
+    kept = newest_first(keep(entries, filters), time_field)
     page = slice(params.offset, params.offset + params.limit)
     answer: dict[str, Any] = {
         "filters": [str(f) for f in filters],
@@ -59,7 +56,6 @@ def create_logs(
         return answer
     found = group(kept, groups)
     found.sort(key=lambda item: latest(item[1], time_field), reverse=True)
-    newest_first = params.entry_order is EntryOrder.NEWEST_FIRST
     answer["total_groups"] = len(found)
     answer["entry_groups"] = [
         {
@@ -72,8 +68,7 @@ def create_logs(
                 precision,
             ).public(),
             "entries": [
-                e.public(with_details=False)
-                for e in by_time(members, time_field, newest_first)
+                e.public(with_details=False) for e in newest_first(members, time_field)
             ],
         }
         for key, members in found[page]

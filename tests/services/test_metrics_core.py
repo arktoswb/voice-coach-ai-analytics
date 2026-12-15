@@ -9,15 +9,20 @@ from app.core.config import (
     AbsentMetrics,
     Aggregate,
     CsvConfig,
-    EntryOrder,
     SortOrder,
 )
 from app.services.metrics.aggregate import SIZE_COUNT, SIZE_DISTINCT
-from app.services.metrics.conditions import Operator, keep, parse, parse_one
+from app.services.metrics.conditions import Operator, fill, keep, parse, parse_one
 from app.services.metrics.entry import Category, Entry, categorize
 from app.services.metrics.logs import LogsParams, create_logs
 from app.services.metrics.table import TableParams, create_table
-from app.services.metrics.timeseries import Buckets, Line, SeriesParams, create_series
+from app.services.metrics.timeseries import (
+    Buckets,
+    Line,
+    SeriesParams,
+    create_series,
+    percentile,
+)
 
 # A Monday.
 ORIGIN = datetime(1970, 1, 5, tzinfo=UTC)
@@ -263,14 +268,14 @@ def test_logs_group_entries_newest_group_first() -> None:
     answer = create_logs(
         ENTRIES,
         CATEGORIES,
-        LogsParams(groups=["agent"], entry_order=EntryOrder.OLDEST_FIRST),
+        LogsParams(groups=["agent"]),
         "time",
         "user_id",
         2,
     )
     groups = answer["entry_groups"]
     assert [g["key"]["agent"] for g in groups] == ["remake", "create"]
-    assert [e["name"] for e in groups[1]["entries"]] == ["1", "2"]
+    assert [e["name"] for e in groups[1]["entries"]] == ["2", "1"]
     assert groups[1]["summary"]["metrics"][SIZE_COUNT]["value"] == 2
     assert answer["total_groups"] == 2
 
@@ -333,6 +338,45 @@ def test_series_aggregates_numbers_with_gaps() -> None:
         [0, 100, 300, 50],
         [None, 100, 300, 50],
     ]
+
+
+def test_share_is_the_part_of_the_entries_that_match() -> None:
+    answer = series([Line("Fast", Aggregate.SHARE, match=["latency:range::100"])])
+    # Buckets of 0, 1, 2 and 1 calls; latency 100, then 300 and none, then 50.
+    assert answer["lines"][0]["values"] == [None, 1, 0, 1]  # type: ignore[index]
+
+
+def test_fill_puts_in_parameter_values() -> None:
+    assert fill("latency:range:{limit}:", {"limit": 15000.0}) == "latency:range:15000:"
+    assert fill("x:in:{a},{b}", {"a": 1.5, "b": -2.0}) == "x:in:1.5,-2"
+    with pytest.raises(KeyError):
+        fill("x:in:{a}", {})
+
+
+def test_percentile_interpolates_between_the_nearest_values() -> None:
+    assert percentile([5.0], 95) == 5
+    assert percentile([1.0, 2.0, 3.0, 4.0], 50) == 2.5
+    assert percentile([4.0, 1.0, 3.0, 2.0], 0) == 1
+    assert percentile([4.0, 1.0, 3.0, 2.0], 100) == 4
+
+
+def test_a_median_line_ignores_an_outlier_the_mean_follows() -> None:
+    hour = 3_600_000.0
+    entries = [call(str(n), "create", NOW, 10_000.0) for n in range(99)]
+    entries.append(call("slow", "create", NOW, hour))
+    params = SeriesParams(
+        buckets=Buckets(ORIGIN, DAY, NOW, 0, 100),
+        lines=[
+            Line("Mean", Aggregate.MEAN, field="latency"),
+            Line("Median", Aggregate.PERCENTILE, field="latency", percentile=50),
+        ],
+    )
+    mean, median = (
+        line["values"][0]
+        for line in create_series(entries, params, "time", None)["lines"]
+    )
+    assert mean > 4 * 10_000
+    assert median == 10_000
 
 
 def test_series_counts_distinct_returning_and_retention() -> None:

@@ -11,8 +11,7 @@
       "entity": "feature_requests",
       "filters": [],
       "groups": [],
-      "columns": ["created_at", "user/name", "user_id", "message"],
-      "entry_order": "newest_first"
+      "columns": ["created_at", "user/name", "user_id", "message"]
     },
     {
       "id": "contact-messages",
@@ -22,8 +21,7 @@
       "entity": "contact_messages",
       "filters": [],
       "groups": [],
-      "columns": ["created_at", "name", "email", "user/name", "user_id", "message"],
-      "entry_order": "newest_first"
+      "columns": ["created_at", "name", "email", "user/name", "user_id", "message"]
     }
   ]
 }

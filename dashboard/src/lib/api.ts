@@ -15,8 +15,17 @@ type ViewBase = {
 
 export type SortOrder = "asc" | "desc";
 export type AbsentMetrics = "nullify" | "accept_subset" | "all_or_nothing";
-export type EntryOrder = "newest_first" | "oldest_first";
-export type Aggregate = "count" | "sum" | "mean" | "min" | "max" | "distinct" | "returning" | "retention";
+export type Aggregate =
+  | "count"
+  | "sum"
+  | "mean"
+  | "min"
+  | "max"
+  | "percentile"
+  | "share"
+  | "distinct"
+  | "returning"
+  | "retention";
 
 export type TableView = ViewBase & {
   type: "table";
@@ -31,7 +40,6 @@ export type LogsView = ViewBase & {
   type: "logs";
   groups: string[];
   columns: string[];
-  entry_order: EntryOrder;
 };
 
 export type SeriesLine = {
@@ -41,6 +49,17 @@ export type SeriesLine = {
   filters: string[];
   slice_field: string | null;
   min_previous: number | null;
+  percentile: number | null;
+  match: string[];
+};
+
+// A number a viewer may change, such as a threshold. The view's conditions
+// use it as {id}; POST .../series takes its value in parameters.
+export type ViewParameter = {
+  id: string;
+  label: string;
+  description: string;
+  default: number;
 };
 
 export type SeriesGraph = {
@@ -54,6 +73,7 @@ export type SeriesGraph = {
 export type TimeseriesView = ViewBase & {
   type: "timeseries";
   days: number | null;
+  parameters: ViewParameter[];
   graphs: SeriesGraph[];
 };
 

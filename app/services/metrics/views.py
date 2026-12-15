@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from app.core.config import AppConfig, SeriesEnd, SeriesLine, TimeseriesView
+from app.services.metrics.conditions import fill
 from app.services.metrics.logs import LogsParams, create_logs
 from app.services.metrics.store import Dataset, MetricsStore
 from app.services.metrics.table import Table, TableParams, create_table
@@ -88,6 +89,8 @@ def _series_plan(
                 filters=list(line.filters),
                 slice_field=line.slice_field,
                 min_previous=line.min_previous or settings.retention_min_previous,
+                percentile=line.percentile,
+                match=list(line.match),
             )
             for line in lines
         ],
@@ -136,17 +139,37 @@ def series(
     )
 
 
+def view_parameters(view: TimeseriesView, chosen: dict[str, float]) -> dict[str, float]:
+    """The values of the view's parameters: the viewer's, or the defaults.
+    ValueError on a parameter the view does not have."""
+    unknown = set(chosen) - {p.id for p in view.parameters}
+    if unknown:
+        raise ValueError(f"The view has no parameter {', '.join(sorted(unknown))}")
+    return {p.id: chosen.get(p.id, p.default) for p in view.parameters}
+
+
+def _filled(line: SeriesLine, values: dict[str, float]) -> SeriesLine:
+    return line.model_copy(
+        update={
+            "filters": [fill(t, values) for t in line.filters],
+            "match": [fill(t, values) for t in line.match],
+        }
+    )
+
+
 def view_series(
     store: MetricsStore,
     config: AppConfig,
     view: TimeseriesView,
     filters: list[str],
     days: int | None,
+    values: dict[str, float],
     now: datetime,
 ) -> list[dict[str, Any]]:
-    """Each graph of the view, with the view's filters and these. All graphs
-    are computed together from one dataset, so a pull in between cannot make
-    them show different data."""
+    """Each graph of the view, with the view's filters and these, and the
+    values of its parameters. All graphs are computed together from one
+    dataset, so a pull in between cannot make them show different data."""
+    view_filters = [fill(t, values) for t in view.filters]
     plans = [
         (
             graph,
@@ -154,10 +177,10 @@ def view_series(
                 store,
                 config,
                 view.entity,
-                [*view.filters, *filters],
+                [*view_filters, *filters],
                 graph.granularity,
                 days,
-                graph.lines,
+                [_filled(line, values) for line in graph.lines],
                 now,
             ),
         )

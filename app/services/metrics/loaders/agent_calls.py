@@ -50,9 +50,10 @@ def load(db: Session, config: AppConfig) -> list[Entry]:
             },
             detail_fields,
         )
+        succeeded = call.status == settings.succeeded_status
         metrics = {
             "latency_ms": float(call.latency_ms),
-            "failed": float(call.status != settings.succeeded_status),
+            "failed": float(not succeeded),
         }
         if call.tokens_input is not None:
             metrics["tokens_input"] = float(call.tokens_input)

@@ -11,11 +11,13 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.core.config import (
+    Aggregate,
     AppConfig,
     LogsView,
     SeriesEnd,
     TableView,
     TimeseriesView,
+    parameters_in,
 )
 from app.services.metrics.aggregate import SIZE_COUNT
 from tests.services.fake_feed import (
@@ -190,6 +192,47 @@ def test_every_entry_the_logs_list_opens_by_its_name(
             assert response.json()["name"] == entry["name"]
 
 
+def _parameter_line(config: AppConfig) -> tuple[str, TimeseriesView, str, str]:
+    """A view whose graph has a share line using one of its parameters: the
+    dashboard id, the view, the graph id and the parameter."""
+    return next(
+        (d.id, v, g.id, name)
+        for d in config.dashboards.dashboards
+        for v in d.views
+        if isinstance(v, TimeseriesView)
+        for g in v.graphs
+        for line in g.lines
+        if line.aggregate is Aggregate.SHARE
+        for text in line.match
+        for name in parameters_in(text)
+    )
+
+
+def test_a_viewer_changes_a_views_parameter(
+    client: TestClient, analytics_config: AppConfig
+) -> None:
+    dashboard, view, graph, name = _parameter_line(analytics_config)
+    path = f"/dashboards/{dashboard}/views/{view.id}/series"
+
+    def shares(value: float | None) -> list[float]:
+        body = {} if value is None else {"parameters": {name: value}}
+        answer = post(client, path, body)
+        assert answer["parameters"][name] == (
+            value
+            if value is not None
+            else next(p.default for p in view.parameters if p.id == name)
+        )
+        found = next(g for g in answer["graphs"] if g["id"] == graph)
+        return [v for line in found["lines"] for v in line["values"] if v is not None]
+
+    assert shares(None)
+    # Every call reaches a threshold of 0, none one of a year.
+    assert sum(shares(0)) > 0
+    assert sum(shares(365 * 86_400_000)) == 0
+    unknown = client.post(path, json={"parameters": {"nothing": 1}})
+    assert unknown.status_code == 400
+
+
 def test_table_csv(client: TestClient) -> None:
     response = client.post(
         "/analytics/users/table/csv", json={"slices": ["user_id"], "columns": ["name"]}
@@ -292,7 +335,6 @@ def test_every_configured_view_answers(
                     {
                         "filters": view.filters,
                         "groups": view.groups,
-                        "entry_order": view.entry_order,
                     },
                 )
 

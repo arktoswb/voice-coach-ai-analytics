@@ -21,7 +21,6 @@ from pydantic import BaseModel, Field
 from app.core.config import (
     AbsentMetrics,
     Aggregate,
-    EntryOrder,
     SeriesLine,
     SortOrder,
 )
@@ -55,7 +54,6 @@ class TableRequest(BaseModel):
 class LogsRequest(BaseModel):
     filters: list[str] = []
     groups: list[str] = []
-    entry_order: EntryOrder = EntryOrder.NEWEST_FIRST
     offset: int = Field(default=0, ge=0)
     # Default: logs_page.default of the metrics config.
     limit: int | None = Field(default=None, ge=1)
@@ -112,7 +110,6 @@ def make_router(entity: str) -> APIRouter:
             "filter_operators": ["in", "not_in", "range"],
             "sort_orders": list(SortOrder),
             "absent_metrics": list(AbsentMetrics),
-            "entry_orders": list(EntryOrder),
             "aggregates": list(Aggregate),
             "granularities": list(config.metrics.time_series.granularities),
             "logs_page": {
@@ -129,7 +126,6 @@ def make_router(entity: str) -> APIRouter:
         params = LogsParams(
             filters=request.filters,
             groups=request.groups,
-            entry_order=request.entry_order,
             offset=request.offset,
             limit=min(request.limit or page.default, page.max),
         )

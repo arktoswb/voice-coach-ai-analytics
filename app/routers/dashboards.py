@@ -36,11 +36,15 @@ class SeriesRequest(BaseModel):
     # How many days back from now. Left out: the view's days. null: from the
     # first entry.
     days: int | None = Field(default=None, ge=1)
+    # Values of the view's parameters, by id. One left out takes its default.
+    parameters: dict[str, float] = {}
 
 
 class SeriesResponse(BaseModel):
     filters: list[str]
     days: int | None
+    # The values of the view's parameters the graphs used.
+    parameters: dict[str, float]
     graphs: list[dict[str, Any]]
 
 
@@ -62,9 +66,15 @@ def view_series(
             status_code=400, detail=f"{dashboard_id}/{view_id} is a {view.type} view"
         )
     days = request.days if "days" in request.model_fields_set else view.days
+    values = answer(lambda: views.view_parameters(view, request.parameters))
     graphs = answer(
-        lambda: views.view_series(store, config, view, request.filters, days, utc_now())
+        lambda: views.view_series(
+            store, config, view, request.filters, days, values, utc_now()
+        )
     )
     return SeriesResponse(
-        filters=[*view.filters, *request.filters], days=days, graphs=graphs
+        filters=[*view.filters, *request.filters],
+        days=days,
+        parameters=values,
+        graphs=graphs,
     )

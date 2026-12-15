@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 
 from app.core.config import (
     CONFIG_FILES,
@@ -12,6 +13,7 @@ from app.core.config import (
     AppConfig,
     ConfigError,
     Secrets,
+    SeriesLine,
     dashboard_file,
     load_config,
 )
@@ -217,3 +219,35 @@ def test_flatten_takes_only_json_fields_of_telemetry(
     path.write_text(json.dumps(data))
     with pytest.raises(ConfigError, match=f"{column} is no JSON field"):
         create_app(load_config(configs_copy, env_file=None))
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        {"label": "x", "aggregate": "share"},
+        {"label": "x", "aggregate": "share", "match": ["f"], "field": "f"},
+        {"label": "x", "aggregate": "count", "match": ["f"]},
+        {"label": "x", "aggregate": "percentile", "field": "f"},
+        {"label": "x", "aggregate": "mean", "field": "f", "percentile": 50},
+        {"label": "x", "aggregate": "percentile", "field": "f", "percentile": 101},
+    ],
+)
+def test_share_and_percentile_lines_need_their_settings_and_only_they_have_them(
+    line: dict[str, Any],
+) -> None:
+    with pytest.raises(ValidationError):
+        SeriesLine.model_validate(line)
+
+
+def test_a_view_using_a_parameter_it_does_not_have_fails(configs_copy: Path) -> None:
+    menu = _menu(configs_copy)[1]
+    path, data = next(
+        (path, data)
+        for path, data in (_dashboard(configs_copy, id) for id in menu["dashboards"])
+        if any(v["type"] == "timeseries" for v in data["views"])
+    )
+    view = next(v for v in data["views"] if v["type"] == "timeseries")
+    view["filters"] = ["latency_ms:range:{nothing}:"]
+    path.write_text(json.dumps(data))
+    with pytest.raises(ConfigError, match="no parameter"):
+        load_config(configs_copy, env_file=None)

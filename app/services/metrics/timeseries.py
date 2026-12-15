@@ -13,6 +13,12 @@ bucket, one aggregate of them:
 - count: the number of entries.
 - sum, mean, min, max: of a numeric field. mean, min and max are null in a
   bucket without values.
+- share: the share of the entries that match the line's match conditions,
+  such as calls slower than a threshold among all calls. Null in a bucket
+  without entries.
+- percentile: the given percentile of a numeric field, interpolated between
+  the two nearest values, such as 50 for the median. Unlike the mean, a few
+  outliers barely move it. Null in a bucket without values.
 - distinct: the number of different values of a field, such as users.
 - returning: how many of those values were also in the bucket before.
 - retention: returning divided by the bucket before's distinct, or null when
@@ -38,7 +44,13 @@ from app.services.metrics.conditions import keep, parse
 from app.services.metrics.entry import Entry, text
 
 # Aggregates that read the values of a field.
-NEEDS_FIELD = {Aggregate.SUM, Aggregate.MEAN, Aggregate.MIN, Aggregate.MAX}
+NEEDS_FIELD = {
+    Aggregate.SUM,
+    Aggregate.MEAN,
+    Aggregate.MIN,
+    Aggregate.MAX,
+    Aggregate.PERCENTILE,
+}
 # Aggregates of distinct values, by default of the entity's distinct field.
 DISTINCT = {Aggregate.DISTINCT, Aggregate.RETURNING, Aggregate.RETENTION}
 
@@ -63,6 +75,10 @@ class Line:
     filters: list[str] = default(default_factory=list)
     slice_field: str | None = None
     min_previous: int = 1
+    # percentile only, from 0 to 100.
+    percentile: float | None = None
+    # share only: the conditions an entry matches to count.
+    match: list[str] = default(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -108,6 +124,10 @@ def entry_time(entry: Entry, time_field: str) -> datetime | None:
 def _value(entries: list[Entry], previous: list[Entry], line: Line) -> float | None:
     if line.aggregate is Aggregate.COUNT:
         return float(len(entries))
+    if line.aggregate is Aggregate.SHARE:
+        if not entries:
+            return None
+        return len(keep(entries, parse(line.match))) / len(entries)
     assert line.field is not None
     name = line.field
     if line.aggregate in DISTINCT:
@@ -132,7 +152,20 @@ def _value(entries: list[Entry], previous: list[Entry], line: Line) -> float | N
         return None
     if line.aggregate is Aggregate.MEAN:
         return sum(numbers) / len(numbers)
+    if line.aggregate is Aggregate.PERCENTILE:
+        assert line.percentile is not None, "create_series checks it"
+        return percentile(numbers, line.percentile)
     return min(numbers) if line.aggregate is Aggregate.MIN else max(numbers)
+
+
+def percentile(numbers: list[float], which: float) -> float:
+    """The percentile of the numbers, which must not be empty, interpolated
+    between the two nearest ranks: 0 is the least, 100 the greatest."""
+    ordered = sorted(numbers)
+    rank = (len(ordered) - 1) * which / 100
+    low = int(rank)
+    high = min(low + 1, len(ordered) - 1)
+    return ordered[low] + (ordered[high] - ordered[low]) * (rank - low)
 
 
 def create_series(
@@ -164,8 +197,16 @@ def create_series(
     for line in params.lines:
         if line.aggregate in DISTINCT and line.field is None:
             line = replace(line, field=distinct_field)
-        if line.aggregate is not Aggregate.COUNT and line.field is None:
+        needs_field = line.aggregate not in (Aggregate.COUNT, Aggregate.SHARE)
+        if needs_field and line.field is None:
             raise ValueError(f"Line {line.label!r}: {line.aggregate} needs a field")
+        if (line.aggregate is Aggregate.SHARE) != bool(line.match):
+            raise ValueError(f"Line {line.label!r}: match goes with aggregate share")
+        parse(line.match)
+        if (line.aggregate is Aggregate.PERCENTILE) != (line.percentile is not None):
+            raise ValueError(
+                f"Line {line.label!r}: percentile goes with aggregate percentile"
+            )
         lines.extend(_line(timed, line, params, first, last))
     return {
         "buckets": [buckets.start(i).isoformat() for i in range(first, last + 1)],

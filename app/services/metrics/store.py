@@ -20,10 +20,10 @@ from typing import Any
 from sqlalchemy import JSON
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.core.config import AppConfig, ConfigError, MetricsEntity
+from app.core.config import AppConfig, ConfigError, MetricsEntity, TimeseriesView
 from app.models import TelemetryEvent
 from app.services.change_feed.entities import table_of
-from app.services.metrics.conditions import parse
+from app.services.metrics.conditions import fill, parse
 from app.services.metrics.entry import Category, Entry, categorize, field_names
 from app.services.metrics.loaders import LOADERS
 
@@ -60,11 +60,12 @@ def check_config(config: AppConfig) -> None:
             )
     for dashboard in config.dashboards.dashboards:
         for view in dashboard.views:
-            texts = list(view.filters)
-            texts += getattr(view, "slices", []) + getattr(view, "groups", [])
-            for graph in getattr(view, "graphs", []):
-                for line in graph.lines:
-                    texts += line.filters
+            if isinstance(view, TimeseriesView):
+                defaults = {p.id: p.default for p in view.parameters}
+                texts = [fill(t, defaults) for t in view.conditions()]
+            else:
+                texts = list(view.filters)
+                texts += getattr(view, "slices", []) + getattr(view, "groups", [])
             try:
                 parse(texts)
             except ValueError as error:

@@ -378,13 +378,6 @@ class SortOrder(StrEnum):
     DESC = "desc"
 
 
-class EntryOrder(StrEnum):
-    """The order of entries within a group of logs."""
-
-    NEWEST_FIRST = "newest_first"
-    OLDEST_FIRST = "oldest_first"
-
-
 class Aggregate(StrEnum):
     """What a time series line computes for each bucket."""
 
@@ -393,6 +386,9 @@ class Aggregate(StrEnum):
     MEAN = "mean"
     MIN = "min"
     MAX = "max"
+    PERCENTILE = "percentile"
+    # The share of the line's entries that match its match conditions.
+    SHARE = "share"
     DISTINCT = "distinct"
     RETURNING = "returning"
     RETENTION = "retention"
@@ -547,7 +543,6 @@ class LogsView(_ViewBase):
     groups: list[str]
     # The fields shown for each entry, in order.
     columns: list[str]
-    entry_order: EntryOrder
 
 
 class SeriesLine(_Model):
@@ -562,12 +557,33 @@ class SeriesLine(_Model):
     # retention only: below this many values in the bucket before, null.
     # Default: retention_min_previous of metrics.json.
     min_previous: int | None = Field(default=None, ge=1)
+    # percentile only: which one, from 0 to 100, such as 50 for the median.
+    percentile: float | None = Field(default=None, ge=0, le=100)
+    # share only: the conditions an entry matches to count, of the line's
+    # entries.
+    match: list[str] = []
 
     @model_validator(mode="after")
     def _check(self) -> Self:
         if self.aggregate is Aggregate.COUNT and self.field is not None:
             raise ValueError(f"line {self.label}: count takes no field")
-        needs = {Aggregate.SUM, Aggregate.MEAN, Aggregate.MIN, Aggregate.MAX}
+        share = self.aggregate is Aggregate.SHARE
+        if share != bool(self.match):
+            raise ValueError(f"line {self.label}: match goes with aggregate share")
+        if share and self.field is not None:
+            raise ValueError(f"line {self.label}: share takes no field")
+        percentile = self.aggregate is Aggregate.PERCENTILE
+        if percentile != (self.percentile is not None):
+            raise ValueError(
+                f"line {self.label}: percentile goes with aggregate percentile"
+            )
+        needs = {
+            Aggregate.SUM,
+            Aggregate.MEAN,
+            Aggregate.MIN,
+            Aggregate.MAX,
+            Aggregate.PERCENTILE,
+        }
         if self.aggregate in needs and self.field is None:
             raise ValueError(f"line {self.label}: {self.aggregate} needs a field")
         if self.min_previous is not None and self.aggregate is not (
@@ -586,17 +602,51 @@ class SeriesGraph(_Model):
     lines: list[SeriesLine] = Field(min_length=1)
 
 
+# A parameter's name, and the parameter in a condition: {name}.
+PARAMETER_NAME = r"[a-z][a-z0-9_]*"
+PARAMETER = re.compile(r"\{(" + PARAMETER_NAME + r")\}")
+
+
+def parameters_in(text: str) -> set[str]:
+    """The names of the parameters a condition uses."""
+    return set(PARAMETER.findall(text))
+
+
+class ViewParameter(_Model):
+    """A number a viewer may change on the dashboard, such as a threshold.
+    The view's conditions use it as {id}."""
+
+    id: str = Field(pattern=f"^{PARAMETER_NAME}$")
+    label: str
+    description: str
+    default: float
+
+
 class TimeseriesView(_ViewBase):
     type: Literal[ViewType.TIMESERIES]
     # How many days back from now the graphs start. None: from the first
     # entry.
     days: int | None = Field(ge=1)
+    parameters: list[ViewParameter] = []
     graphs: list[SeriesGraph] = Field(min_length=1)
 
     @model_validator(mode="after")
     def _check_graphs(self) -> Self:
         _check_unique([g.id for g in self.graphs], f"view {self.id}: graph")
+        _check_unique([p.id for p in self.parameters], f"view {self.id}: parameter")
+        used = {name for text in self.conditions() for name in parameters_in(text)}
+        unknown = used - {p.id for p in self.parameters}
+        if unknown:
+            raise ValueError(f"view {self.id}: no parameter {sorted(unknown)}")
         return self
+
+    def conditions(self) -> list[str]:
+        """Every condition of the view, its lines' included."""
+        texts = list(self.filters)
+        for graph in self.graphs:
+            for line in graph.lines:
+                texts += [*line.filters, *line.match]
+        return texts
 
 
 DashboardView = Annotated[

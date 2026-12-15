@@ -135,13 +135,11 @@ def latest(entries: Sequence[Entry], time_field: str) -> str:
     return max(times, default="")
 
 
-def by_time(
-    entries: Sequence[Entry], time_field: str, newest_first: bool
-) -> list[Entry]:
-    """The entries ordered by time. Entries without one come last."""
+def newest_first(entries: Sequence[Entry], time_field: str) -> list[Entry]:
+    """The entries, newest first. Entries without a time come last."""
     timed = [e for e in entries if time_field in e.metadata]
     untimed = [e for e in entries if time_field not in e.metadata]
-    timed.sort(key=lambda e: str(e.metadata[time_field]), reverse=newest_first)
+    timed.sort(key=lambda e: str(e.metadata[time_field]), reverse=True)
     return timed + untimed
 
 

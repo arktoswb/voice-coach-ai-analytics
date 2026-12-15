@@ -13,6 +13,10 @@ created_at:range:(2026-12-01T00:00:00):. Values are compared as text, and
 booleans as true or false. A range compares numbers as numbers when both
 sides are numbers, and text otherwise, which orders ISO times correctly.
 
+A dashboard view's conditions may hold parameters, written {name}, such as
+latency_ms:range:{slow_latency_ms}:. fill() puts in their values before the
+conditions are parsed.
+
 A slice may also be a filter condition, such as status:in:succeeded: then
 it splits the entries into those that match and those that do not.
 """
@@ -21,6 +25,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import StrEnum
 
+from app.core.config import PARAMETER
 from app.services.metrics.entry import Entry, Value, text
 
 
@@ -132,6 +137,17 @@ def _unquote(value: str) -> str:
     if value.startswith("(") and value.endswith(")"):
         return value[1:-1]
     return value
+
+
+def fill(text: str, values: dict[str, float]) -> str:
+    """The condition with each {name} replaced by the value of that name,
+    such as a viewer's threshold. KeyError names a parameter without a
+    value."""
+    return PARAMETER.sub(lambda m: _quote(_number_text(values[m[1]])), text)
+
+
+def _number_text(value: float) -> str:
+    return str(int(value)) if value.is_integer() else str(value)
 
 
 def parse_one(text: str) -> Condition:

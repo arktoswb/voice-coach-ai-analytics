@@ -300,13 +300,12 @@
     {
       "id": "sessions",
       "title": "Sessions",
-      "description": "Telemetry sessions, one entry each: one visit of a client, by session_id, with its user, client system, time span and events in order.",
+      "description": "Telemetry sessions, one entry each: one visit of a client, by session_id, with its user, client system, time span and events, newest first.",
       "type": "logs",
       "entity": "telemetry_events",
       "filters": ["session_id"],
       "groups": ["session_id"],
-      "columns": ["time_server", "event", "emitter", "before/screen", "after/screen"],
-      "entry_order": "oldest_first"
+      "columns": ["time_server", "event", "emitter", "before/screen", "after/screen"]
     }
   ]
 }

@@ -6,11 +6,14 @@
     {
       "id": "performance",
       "title": "Agents performance",
-      "description": "Calls, failures, latency and tokens per day, by agent.",
+      "description": "Calls, failures, slow calls, median and p95 latency, and tokens per day, by agent.",
       "type": "timeseries",
       "entity": "agent_calls",
       "filters": [],
       "days": 90,
+      "parameters": [
+        {"id": "slow_latency_ms", "label": "Slow from (ms)", "description": "A succeeded call that took at least this long was too slow for real-time serving.", "default": 15000}
+      ],
       "graphs": [
         {
           "id": "calls",
@@ -31,22 +34,48 @@
           ]
         },
         {
-          "id": "latency",
-          "title": "Latency (ms)",
-          "description": "Mean latency of each agent's calls that day, retries included.",
+          "id": "slow-rate",
+          "title": "Slow call rate",
+          "description": "Share of each agent's calls that day that succeeded but took at least slow_latency_ms, a parameter of this view, too slow for real-time serving. Added to the failure rate, the share of calls that did not serve in real time.",
           "granularity": "day",
           "lines": [
-            {"label": "Mean latency", "aggregate": "mean", "field": "latency_ms", "slice_field": "agent"}
+            {"label": "Slow call rate", "aggregate": "share", "match": ["failed:in:0", "latency_ms:range:{slow_latency_ms}:"], "slice_field": "agent"}
           ]
         },
         {
-          "id": "tokens",
-          "title": "Tokens per call",
-          "description": "Mean input and output tokens of the calls that day.",
+          "id": "latency-median",
+          "title": "Median latency (ms)",
+          "description": "The typical succeeded call: half of each agent's succeeded calls that day took less, retries included. A few very slow calls barely move it. Failed calls are left out: the failure rate shows them.",
           "granularity": "day",
           "lines": [
-            {"label": "Input tokens", "aggregate": "mean", "field": "tokens_input"},
-            {"label": "Output tokens", "aggregate": "mean", "field": "tokens_output"}
+            {"label": "Median latency", "aggregate": "percentile", "percentile": 50, "field": "latency_ms", "filters": ["failed:in:0"], "slice_field": "agent"}
+          ]
+        },
+        {
+          "id": "latency-p95",
+          "title": "Slow calls: p95 latency (ms)",
+          "description": "95% of each agent's succeeded calls that day took less, retries included: how slow the slowest calls get. On a day with few calls, close to the slowest call. Failed calls are left out.",
+          "granularity": "day",
+          "lines": [
+            {"label": "p95 latency", "aggregate": "percentile", "percentile": 95, "field": "latency_ms", "filters": ["failed:in:0"], "slice_field": "agent"}
+          ]
+        },
+        {
+          "id": "input-tokens",
+          "title": "Input tokens per call",
+          "description": "Mean input tokens of each agent's calls that day, the prompt with its context included.",
+          "granularity": "day",
+          "lines": [
+            {"label": "Input tokens", "aggregate": "mean", "field": "tokens_input", "slice_field": "agent"}
+          ]
+        },
+        {
+          "id": "output-tokens",
+          "title": "Output tokens per call",
+          "description": "Mean output tokens of each agent's calls that day.",
+          "granularity": "day",
+          "lines": [
+            {"label": "Output tokens", "aggregate": "mean", "field": "tokens_output", "slice_field": "agent"}
           ]
         }
       ]
@@ -59,8 +88,7 @@
       "entity": "agent_calls",
       "filters": [],
       "groups": [],
-      "columns": ["created_at", "agent", "status", "model", "latency_ms", "tokens_input", "tokens_output", "user/name", "error"],
-      "entry_order": "newest_first"
+      "columns": ["created_at", "agent", "status", "model", "latency_ms", "tokens_input", "tokens_output", "user/name", "error"]
     },
     {
       "id": "ab-logs",
@@ -70,8 +98,7 @@
       "entity": "agent_calls",
       "filters": ["experiment"],
       "groups": ["experiment", "run_id"],
-      "columns": ["created_at", "variant", "route", "model", "prompt_variant", "status", "latency_ms", "tokens_input", "tokens_output"],
-      "entry_order": "oldest_first"
+      "columns": ["created_at", "variant", "route", "model", "prompt_variant", "status", "latency_ms", "tokens_input", "tokens_output"]
     },
     {
       "id": "ab-results",
