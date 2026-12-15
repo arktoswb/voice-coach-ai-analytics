@@ -19,7 +19,9 @@ This repo is the analytics service. It has a backend with its own DB and a web d
 - `configs/`. JSON files that configure the project. All business logic lives here. No loose constants in code. A new feature that can use a config gets one. Every file has a typed model in `app/core/config.py`, which is the only code that reads them. The dashboard never reads them: it gets what it needs from the backend's API.
   - `versions.json`. Log of released versions and the version in development, with a description of changes and backwards compatibility rules for each. Sent to the service as `X-Client-Version`.
   - `secrets.json`. Describes each secret. Values live in `.env`.
-  - `dashboards.json`. The menu: the dashboards in order, each with its views. A view has an id, title, description, type (timeseries, table or logs), the metrics entity it reads and its default filters. A table adds slices, columns and sorting; logs add groups, columns and entry order; a timeseries view adds how many days back and its graphs, each with a granularity and lines.
+  - `dashboards/`. The dashboards, one file each.
+    - `menu.json`. The menu: the dashboards in order, by id.
+    - `<id>.json`, such as `feedback.json`, `users.json` and `agent-calls.json`. One dashboard: its id, which is its file name, title, description and views. Startup fails on a file the menu does not list. A view has an id, title, description, type (timeseries, table or logs), the metrics entity it reads and its default filters. A table adds slices, columns and sorting; logs add groups, columns and entry order; a timeseries view adds how many days back and its graphs, each with a granularity and lines.
   - `metrics.json`. The metrics entities: by entity, its time field, its distinct field (such as users), its detail fields, and where its time series end: now, or at its last entry for data that comes later, such as Historic Data. Rounding, the size of the answer cache, the logs page size, time series buckets (origin, granularities, slices) and how the telemetry and agent call loaders shape fields.
   - `system/`
     - `server.json`. Backend host, port, log format, CORS.

@@ -7,10 +7,12 @@ import pytest
 
 from app.core.config import (
     CONFIG_FILES,
+    DASHBOARDS_MENU,
     REPO_ROOT,
     AppConfig,
     ConfigError,
     Secrets,
+    dashboard_file,
     load_config,
 )
 from app.main import create_app
@@ -40,31 +42,72 @@ def test_hidden_files_are_ignored(configs_copy: Path) -> None:
     load_config(configs_copy, env_file=None)
 
 
+def _menu(configs_copy: Path) -> tuple[Path, dict[str, Any]]:
+    path = configs_copy / DASHBOARDS_MENU
+    return path, json.loads(path.read_text())
+
+
+def _dashboard(
+    configs_copy: Path, id: str | None = None
+) -> tuple[Path, dict[str, Any]]:
+    """A dashboard's file and data: the first of the menu by default."""
+    id = id or _menu(configs_copy)[1]["dashboards"][0]
+    path = configs_copy / dashboard_file(id)
+    return path, json.loads(path.read_text())
+
+
+def test_dashboards_come_in_menu_order(configs_copy: Path) -> None:
+    path, menu = _menu(configs_copy)
+    menu["dashboards"].reverse()
+    path.write_text(json.dumps(menu))
+    config = load_config(configs_copy, env_file=None)
+    assert [d.id for d in config.dashboards.dashboards] == menu["dashboards"]
+
+
 def test_duplicate_dashboard_ids_fail(configs_copy: Path) -> None:
-    path = configs_copy / "dashboards.json"
-    data = json.loads(path.read_text())
-    data["dashboards"].append(data["dashboards"][0])
-    path.write_text(json.dumps(data))
+    path, menu = _menu(configs_copy)
+    menu["dashboards"].append(menu["dashboards"][0])
+    path.write_text(json.dumps(menu))
     with pytest.raises(ConfigError, match="unique"):
         load_config(configs_copy, env_file=None)
 
 
+def test_a_dashboard_file_the_menu_does_not_list_fails(configs_copy: Path) -> None:
+    path, data = _dashboard(configs_copy)
+    (configs_copy / dashboard_file("extra")).write_text(json.dumps(data))
+    with pytest.raises(ConfigError, match="extra.json"):
+        load_config(configs_copy, env_file=None)
+
+
+def test_a_dashboard_the_menu_lists_without_its_file_fails(configs_copy: Path) -> None:
+    path, menu = _menu(configs_copy)
+    menu["dashboards"].append("missing")
+    path.write_text(json.dumps(menu))
+    with pytest.raises(ConfigError, match="missing.json"):
+        load_config(configs_copy, env_file=None)
+
+
+def test_a_dashboard_id_other_than_its_file_name_fails(configs_copy: Path) -> None:
+    path, data = _dashboard(configs_copy)
+    data["id"] = "renamed"
+    path.write_text(json.dumps(data))
+    with pytest.raises(ConfigError, match="id must be"):
+        load_config(configs_copy, env_file=None)
+
+
 def test_duplicate_view_ids_fail(configs_copy: Path) -> None:
-    path = configs_copy / "dashboards.json"
-    data = json.loads(path.read_text())
-    views = data["dashboards"][0]["views"]
-    views.append(views[0])
+    path, data = _dashboard(configs_copy)
+    data["views"].append(data["views"][0])
     path.write_text(json.dumps(data))
     with pytest.raises(ConfigError, match="unique"):
         load_config(configs_copy, env_file=None)
 
 
 def test_unknown_view_type_fails(configs_copy: Path) -> None:
-    path = configs_copy / "dashboards.json"
-    data = json.loads(path.read_text())
-    data["dashboards"][0]["views"][0]["type"] = "pie"
+    path, data = _dashboard(configs_copy)
+    data["views"][0]["type"] = "pie"
     path.write_text(json.dumps(data))
-    with pytest.raises(ConfigError, match="dashboards.json"):
+    with pytest.raises(ConfigError, match=dashboard_file(data["id"])):
         load_config(configs_copy, env_file=None)
 
 
@@ -95,7 +138,7 @@ def test_env_example_lists_every_secret(config: AppConfig) -> None:
 
 def test_registry_covers_every_section() -> None:
     sections = set(AppConfig.model_fields) - {"secrets"}
-    assert sections == set(CONFIG_FILES)
+    assert sections == set(CONFIG_FILES) | {"dashboards"}
 
 
 # Code that may read configs/, .env or the environment, and why.
@@ -118,9 +161,8 @@ def test_only_the_loader_reads_configs_and_environment() -> None:
 
 
 def _first_view(configs_copy: Path) -> tuple[Path, dict[str, Any], dict[str, Any]]:
-    path = configs_copy / "dashboards.json"
-    data = json.loads(path.read_text())
-    return path, data, data["dashboards"][0]["views"][0]
+    path, data = _dashboard(configs_copy)
+    return path, data, data["views"][0]
 
 
 def test_a_view_of_an_unknown_entity_fails(configs_copy: Path) -> None:
@@ -152,11 +194,13 @@ def test_metrics_entities_must_match_the_loaders(configs_copy: Path) -> None:
 def test_a_line_without_the_field_its_aggregate_needs_fails(
     configs_copy: Path,
 ) -> None:
-    path = configs_copy / "dashboards.json"
-    data = json.loads(path.read_text())
-    view = next(
-        v for d in data["dashboards"] for v in d["views"] if v["type"] == "timeseries"
+    menu = _menu(configs_copy)[1]
+    path, data = next(
+        (path, data)
+        for path, data in (_dashboard(configs_copy, id) for id in menu["dashboards"])
+        if any(v["type"] == "timeseries" for v in data["views"])
     )
+    view = next(v for v in data["views"] if v["type"] == "timeseries")
     view["graphs"][0]["lines"][0] = {"label": "x", "aggregate": "mean"}
     path.write_text(json.dumps(data))
     with pytest.raises(ConfigError, match="needs a field"):

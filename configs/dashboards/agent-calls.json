@@ -1,0 +1,90 @@
+{
+  "id": "agent-calls",
+  "title": "AI agent calls",
+  "description": "Agent calls: performance, logs and A/B tests.",
+  "views": [
+    {
+      "id": "performance",
+      "title": "Agents performance",
+      "description": "Calls, failures, latency and tokens per day, by agent.",
+      "type": "timeseries",
+      "entity": "agent_calls",
+      "filters": [],
+      "days": 90,
+      "graphs": [
+        {
+          "id": "calls",
+          "title": "Calls",
+          "description": "Agent calls each day, by agent.",
+          "granularity": "day",
+          "lines": [
+            {"label": "Calls", "aggregate": "count", "slice_field": "agent"}
+          ]
+        },
+        {
+          "id": "failure-rate",
+          "title": "Failure rate",
+          "description": "Share of each agent's calls that day that did not succeed.",
+          "granularity": "day",
+          "lines": [
+            {"label": "Failure rate", "aggregate": "mean", "field": "failed", "slice_field": "agent"}
+          ]
+        },
+        {
+          "id": "latency",
+          "title": "Latency (ms)",
+          "description": "Mean latency of each agent's calls that day, retries included.",
+          "granularity": "day",
+          "lines": [
+            {"label": "Mean latency", "aggregate": "mean", "field": "latency_ms", "slice_field": "agent"}
+          ]
+        },
+        {
+          "id": "tokens",
+          "title": "Tokens per call",
+          "description": "Mean input and output tokens of the calls that day.",
+          "granularity": "day",
+          "lines": [
+            {"label": "Input tokens", "aggregate": "mean", "field": "tokens_input"},
+            {"label": "Output tokens", "aggregate": "mean", "field": "tokens_output"}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "logs",
+      "title": "Agent logs",
+      "description": "Every agent call with its input, model input and output.",
+      "type": "logs",
+      "entity": "agent_calls",
+      "filters": [],
+      "groups": [],
+      "columns": ["created_at", "agent", "status", "model", "latency_ms", "tokens_input", "tokens_output", "user/name", "error"],
+      "entry_order": "newest_first"
+    },
+    {
+      "id": "ab-logs",
+      "title": "A/B agent logs",
+      "description": "Experiment calls: each control call next to its variant calls.",
+      "type": "logs",
+      "entity": "agent_calls",
+      "filters": ["experiment"],
+      "groups": ["experiment", "run_id"],
+      "columns": ["created_at", "variant", "route", "model", "prompt_variant", "status", "latency_ms", "tokens_input", "tokens_output"],
+      "entry_order": "oldest_first"
+    },
+    {
+      "id": "ab-results",
+      "title": "A/B results",
+      "description": "Experiment calls by experiment and variant: calls, failure rate, latency and tokens.",
+      "type": "table",
+      "entity": "agent_calls",
+      "filters": ["experiment"],
+      "slices": ["experiment", "variant"],
+      "columns": ["size/count", "failed", "latency_ms", "tokens_input", "tokens_output", "created_at"],
+      "sort_by": null,
+      "sort_order": "desc",
+      "absent_metrics": "accept_subset"
+    }
+  ]
+}

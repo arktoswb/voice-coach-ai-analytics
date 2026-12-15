@@ -42,7 +42,7 @@ npm --prefix dashboard run build
 - Tests never pin config values, so configs can change without touching tests. A test reads what it expects from the loaded config, or sets up the config it needs in its own copy (the `configs_copy` fixture).
 - Backend code reads configs, `.env` and the environment only through `app/core/config.py`. Routers get the loaded config with the `ConfigDep` dependency from `app/core/deps.py`. A test fails if other code reads them directly.
 - The dashboard never reads `configs/` or `.env`. It gets dashboards, the refresh interval and everything else from the backend's API, and calls it only through `/api/`. Never send the analytics key to the browser.
-- A new config file needs a typed model and an entry in `CONFIG_FILES` in `app/core/config.py`. Startup fails on a file under `configs/` without one.
+- A new config file needs a typed model and an entry in `CONFIG_FILES` in `app/core/config.py`. Startup fails on a file under `configs/` without one. A new dashboard is a file in `configs/dashboards/`, named by its id and listed in `menu.json`, instead.
 - A new secret goes in three places: `configs/secrets.json`, the `Secrets` model, and `.env.example`. Tests check they agree. Read a secret with `config.secrets.require(name)`.
 - The analytics DB is filled only from the service's change feed and snapshot, never by reading the service's DB. Every call to the service goes through `app/services/source_service/` and sends `X-API-Version` (the service API version in `configs/system/change_feed.json`), `X-Client-Version` (this repo's version) and the analytics key.
 - Apply a change and save the new checkpoint in one transaction. Store a telemetry event once per `event_id`, keeping the first.

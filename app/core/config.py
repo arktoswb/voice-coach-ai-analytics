@@ -496,7 +496,7 @@ class MetricsConfig(_Model):
     agent_calls: AgentCallEntries
 
 
-# configs/dashboards.json
+# configs/dashboards/: menu.json, and one file per dashboard
 
 
 class ViewType(StrEnum):
@@ -620,7 +620,23 @@ class DashboardEntry(_Model):
         return next((v for v in self.views if v.id == id), None)
 
 
+class DashboardsMenu(_Model):
+    """configs/dashboards/menu.json"""
+
+    description: str
+    # The dashboards in menu order, by id. Each is the file <id>.json next
+    # to the menu.
+    dashboards: list[str] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        _check_unique(self.dashboards, "dashboard")
+        return self
+
+
 class DashboardsConfig(_Model):
+    """The menu and its dashboards, from configs/dashboards/."""
+
     description: str
     dashboards: list[DashboardEntry] = Field(min_length=1)
 
@@ -660,7 +676,7 @@ class AppConfig(_Model):
         metrics = self.metrics
         for dashboard in self.dashboards.dashboards:
             for view in dashboard.views:
-                where = f"dashboards.json, view {dashboard.id}/{view.id}"
+                where = f"dashboards/{dashboard.id}.json, view {view.id}"
                 if view.entity not in metrics.entities:
                     raise ValueError(f"{where}: no entity {view.entity} in metrics")
                 if isinstance(view, TimeseriesView):
@@ -684,8 +700,15 @@ CONFIG_FILES: dict[str, tuple[str, type[BaseModel]]] = {
     "entities": ("entities.json", EntitiesConfig),
     "historic": ("historic.json", HistoricConfig),
     "metrics": ("metrics.json", MetricsConfig),
-    "dashboards": ("dashboards.json", DashboardsConfig),
 }
+# The dashboards folder: the menu, and the dashboard files it lists.
+DASHBOARDS_DIR = "dashboards"
+DASHBOARDS_MENU = f"{DASHBOARDS_DIR}/menu.json"
+
+
+def dashboard_file(id: str) -> str:
+    """The file of a dashboard, under configs/."""
+    return f"{DASHBOARDS_DIR}/{id}.json"
 
 
 def _read_json(path: Path) -> Any:
@@ -695,6 +718,26 @@ def _read_json(path: Path) -> Any:
         raise ConfigError(f"Missing config file {path}") from error
     except json.JSONDecodeError as error:
         raise ConfigError(f"{path} is not valid JSON: {error}") from error
+
+
+def _validate[M: BaseModel](model: type[M], configs_dir: Path, name: str) -> M:
+    try:
+        return model.model_validate(_read_json(configs_dir / name))
+    except ValidationError as error:
+        raise ConfigError(f"configs/{name} is invalid:\n{error}") from error
+
+
+def _load_dashboards(configs_dir: Path) -> DashboardsConfig:
+    """The menu, with each dashboard read from its own file."""
+    menu = _validate(DashboardsMenu, configs_dir, DASHBOARDS_MENU)
+    dashboards = []
+    for id in menu.dashboards:
+        name = dashboard_file(id)
+        dashboard = _validate(DashboardEntry, configs_dir, name)
+        if dashboard.id != id:
+            raise ConfigError(f"configs/{name}: id must be {id}, as the file")
+        dashboards.append(dashboard)
+    return DashboardsConfig(description=menu.description, dashboards=dashboards)
 
 
 def _load_secrets(info: SecretsConfig, env_file: Path | None) -> Secrets:
@@ -723,19 +766,21 @@ def load_config(
     on_disk = {p for p in on_disk if (configs_dir / p).is_file()}
     # Hidden files, such as .DS_Store, are the system's.
     on_disk = {p for p in on_disk if not Path(p).name.startswith(".")}
+    menu = _validate(DashboardsMenu, configs_dir, DASHBOARDS_MENU)
     registered = {name for name, _ in CONFIG_FILES.values()}
+    registered |= {DASHBOARDS_MENU, *map(dashboard_file, menu.dashboards)}
     unregistered = on_disk - registered
     if unregistered:
         raise ConfigError(
-            "Files in configs/ without a model in app/core/config.py: "
+            "Files in configs/ without a model in app/core/config.py, "
+            "or dashboards the menu does not list: "
             f"{sorted(unregistered)}"
         )
-    sections: dict[str, Any] = {}
-    for field, (name, model) in CONFIG_FILES.items():
-        try:
-            sections[field] = model.model_validate(_read_json(configs_dir / name))
-        except ValidationError as error:
-            raise ConfigError(f"configs/{name} is invalid:\n{error}") from error
+    sections: dict[str, Any] = {
+        field: _validate(model, configs_dir, name)
+        for field, (name, model) in CONFIG_FILES.items()
+    }
+    sections["dashboards"] = _load_dashboards(configs_dir)
     secrets = _load_secrets(sections["secrets_info"], env_file)
     try:
         return AppConfig(**sections, secrets=secrets)

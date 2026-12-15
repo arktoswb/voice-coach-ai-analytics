@@ -69,7 +69,7 @@ def check_config(config: AppConfig) -> None:
                 parse(texts)
             except ValueError as error:
                 raise ConfigError(
-                    f"dashboards.json, view {dashboard.id}/{view.id}: {error}"
+                    f"dashboards/{dashboard.id}.json, view {view.id}: {error}"
                 ) from error
 
 
