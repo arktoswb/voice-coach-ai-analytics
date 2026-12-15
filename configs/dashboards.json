@@ -47,10 +47,18 @@
             {
               "id": "users",
               "title": "Users",
-              "description": "Users at the end of each day, and new users that day.",
+              "description": "Users at the end of each day.",
               "granularity": "day",
               "lines": [
-                {"label": "Users", "aggregate": "sum", "field": "count", "filters": ["metric:in:users_total"]},
+                {"label": "Users", "aggregate": "sum", "field": "count", "filters": ["metric:in:users_total"]}
+              ]
+            },
+            {
+              "id": "new-users",
+              "title": "New users",
+              "description": "Users created each day.",
+              "granularity": "day",
+              "lines": [
                 {"label": "New users", "aggregate": "sum", "field": "count", "filters": ["metric:in:users_new"]}
               ]
             },
@@ -75,10 +83,18 @@
             {
               "id": "artifacts",
               "title": "Artifacts",
-              "description": "Artifacts at the end of each day, and new artifacts that day.",
+              "description": "Artifacts at the end of each day.",
               "granularity": "day",
               "lines": [
-                {"label": "Artifacts", "aggregate": "sum", "field": "count", "filters": ["metric:in:artifacts_total"]},
+                {"label": "Artifacts", "aggregate": "sum", "field": "count", "filters": ["metric:in:artifacts_total"]}
+              ]
+            },
+            {
+              "id": "new-artifacts",
+              "title": "New artifacts",
+              "description": "Artifacts created each day.",
+              "granularity": "day",
+              "lines": [
                 {"label": "New artifacts", "aggregate": "sum", "field": "count", "filters": ["metric:in:artifacts_new"]}
               ]
             },
