@@ -122,8 +122,8 @@ def test_changes_are_applied_saved_and_acknowledged(
         assert [(u.entity_id, u.name) for u in users] == [("1", "Ann")]
         logged = db.get(CoachSessionLog, "5")
         assert logged is not None
-        assert logged.steps == [{"text": "Breathe", "seconds": 30}]
-        assert logged.started_at.tzinfo is not None
+        assert logged.duration_seconds == 60
+        assert logged.created_at.tzinfo is not None
         call = db.get(AgentCall, "8")
         assert call is not None
         assert call.output == "not json"

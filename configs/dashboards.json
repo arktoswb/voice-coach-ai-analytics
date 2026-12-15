@@ -98,11 +98,11 @@
           "entities": ["telemetry_events"]
         },
         {
-          "id": "coach-sessions",
-          "title": "Coach sessions",
-          "description": "Finished coach sessions from the coach Session Log, one entry each.",
+          "id": "sessions",
+          "title": "Sessions",
+          "description": "Telemetry sessions, one entry each: one visit of a client, by session_id, with its user, client system, time span and events in order.",
           "type": "logs",
-          "entities": ["coach_session_logs"]
+          "entities": ["telemetry_events"]
         }
       ]
     },

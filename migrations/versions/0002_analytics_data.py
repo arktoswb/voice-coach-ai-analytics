@@ -49,7 +49,6 @@ def upgrade() -> None:
         sa.Column("entity_id", sa.String(), primary_key=True),
         sa.Column("user_id", sa.Integer(), nullable=False),
         sa.Column("created_at", UTCDateTime(), nullable=False),
-        sa.Column("updated_at", UTCDateTime(), nullable=False),
     )
     _index("artifacts", "user_id", "created_at")
 
@@ -58,11 +57,7 @@ def upgrade() -> None:
         sa.Column("entity_id", sa.String(), primary_key=True),
         sa.Column("user_id", sa.Integer(), nullable=False),
         sa.Column("created_at", UTCDateTime(), nullable=False),
-        sa.Column("artifact_id", sa.Integer(), nullable=False),
-        sa.Column("artifact_title", sa.String(), nullable=False),
-        sa.Column("started_at", UTCDateTime(), nullable=False),
         sa.Column("duration_seconds", sa.Integer(), nullable=False),
-        sa.Column("steps", sa.JSON(), nullable=False),
     )
     _index("coach_session_logs", "user_id", "created_at")
 

@@ -5,8 +5,8 @@
   },
   "stored": {
     "users": ["created_at", "name", "theme", "voice_id"],
-    "artifacts": ["user_id", "created_at", "updated_at"],
-    "coach_session_logs": ["user_id", "created_at", "artifact_id", "artifact_title", "started_at", "duration_seconds", "steps"],
+    "artifacts": ["user_id", "created_at"],
+    "coach_session_logs": ["user_id", "created_at", "duration_seconds"],
     "feature_requests": ["created_at", "user_id", "message"],
     "contact_messages": ["created_at", "user_id", "name", "email", "message"],
     "agent_calls": ["created_at", "agent", "experiment", "variant", "control_call_id", "prompt_variant", "route", "provider", "model", "status", "latency_ms", "tokens_input", "tokens_output", "input", "model_input", "output", "error", "source", "user_id"],
