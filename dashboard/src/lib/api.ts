@@ -3,13 +3,61 @@
 
 export type ViewType = "timeseries" | "table" | "logs";
 
-export type DashboardView = {
+type ViewBase = {
   id: string;
   title: string;
   description: string;
-  type: ViewType;
-  entities: string[];
+  // The metrics entity the view reads, as /analytics/<entity>/ serves it.
+  entity: string;
+  // Conditions always applied.
+  filters: string[];
 };
+
+export type SortOrder = "asc" | "desc";
+export type AbsentMetrics = "nullify" | "accept_subset" | "all_or_nothing";
+export type EntryOrder = "newest_first" | "oldest_first";
+export type Aggregate = "count" | "sum" | "mean" | "min" | "max" | "distinct" | "returning" | "retention";
+
+export type TableView = ViewBase & {
+  type: "table";
+  slices: string[];
+  columns: string[];
+  sort_by: string | null;
+  sort_order: SortOrder;
+  absent_metrics: AbsentMetrics;
+};
+
+export type LogsView = ViewBase & {
+  type: "logs";
+  groups: string[];
+  columns: string[];
+  entry_order: EntryOrder;
+};
+
+export type SeriesLine = {
+  label: string;
+  aggregate: Aggregate;
+  field: string | null;
+  filters: string[];
+  slice_field: string | null;
+  min_previous: number | null;
+};
+
+export type SeriesGraph = {
+  id: string;
+  title: string;
+  description: string;
+  granularity: string;
+  lines: SeriesLine[];
+};
+
+export type TimeseriesView = ViewBase & {
+  type: "timeseries";
+  days: number | null;
+  graphs: SeriesGraph[];
+};
+
+export type DashboardView = TableView | LogsView | TimeseriesView;
 
 export type Dashboard = {
   id: string;

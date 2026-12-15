@@ -1,0 +1,147 @@
+"""Grouping entries and summing them up into one row.
+
+A group's summary has, for each metadata field present in all its entries,
+the value when it is the same in all, and the range (min, max, n) of a time or
+a number that differs. For each metric: the mean as value, with min, max, sum
+and n. Plus size/count, the number of entries, and size/distinct, the number
+of distinct values of the entity's distinct field, such as its users.
+"""
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from app.core.config import AbsentMetrics
+from app.services.metrics.conditions import Condition
+from app.services.metrics.entry import Category, Entry, Value
+
+SIZE_COUNT = "size/count"
+SIZE_DISTINCT = "size/distinct"
+
+
+@dataclass(frozen=True)
+class Summary:
+    # By field: {"value": ...} when the same in all entries, and min, max and
+    # n for a time or a number.
+    metadata: dict[str, dict[str, Any]]
+    # By field: value (the mean), min, max, sum and n.
+    metrics: dict[str, dict[str, float]]
+
+    def cell(self, name: str) -> dict[str, Any] | None:
+        return self.metadata.get(name) or self.metrics.get(name)
+
+    def public(self) -> dict[str, Any]:
+        return {"metadata": self.metadata, "metrics": self.metrics}
+
+
+def group(
+    entries: Sequence[Entry], slices: list[Condition]
+) -> dict[tuple[Value | None, ...], list[Entry]]:
+    """The entries by their values of the slices, in the order first seen."""
+    groups: dict[tuple[Value | None, ...], list[Entry]] = {}
+    for entry in entries:
+        key = tuple(s.slice_value(entry) for s in slices)
+        groups.setdefault(key, []).append(entry)
+    return groups
+
+
+def _numeric(value: Value) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool)
+
+
+def _metadata(
+    entries: Sequence[Entry], categories: dict[str, Category]
+) -> dict[str, dict[str, Any]]:
+    shared = set(entries[0].metadata)
+    for entry in entries[1:]:
+        shared &= entry.metadata.keys()
+    summary: dict[str, dict[str, Any]] = {}
+    for name in sorted(shared):
+        values = [e.metadata[name] for e in entries]
+        cell: dict[str, Any] = {}
+        if all(v == values[0] for v in values):
+            cell["value"] = values[0]
+        ranged = categories.get(name) is Category.TIMESTAMP or (
+            categories.get(name) is Category.UNIQUE and all(map(_numeric, values))
+        )
+        if ranged and len(values) > 1:
+            cell.update(min=min(values), max=max(values), n=len(values))
+        if cell:
+            summary[name] = cell
+    return summary
+
+
+def _metrics(
+    entries: Sequence[Entry], absent: AbsentMetrics, precision: int
+) -> dict[str, dict[str, float]]:
+    names = sorted({name for e in entries for name in e.metrics})
+    summary: dict[str, dict[str, float]] = {}
+    for name in names:
+        values = [e.metrics.get(name) for e in entries]
+        if None in values:
+            if absent is AbsentMetrics.ALL_OR_NOTHING:
+                continue
+            if absent is AbsentMetrics.NULLIFY:
+                values = [0.0 if v is None else v for v in values]
+        found = [v for v in values if v is not None]
+        total = sum(found)
+        summary[name] = {
+            "value": round(total / len(found), precision),
+            "min": min(found),
+            "max": max(found),
+            "sum": round(total, precision),
+            "n": len(found),
+        }
+    return summary
+
+
+def summarize(
+    entries: Sequence[Entry],
+    categories: dict[str, Category],
+    absent: AbsentMetrics,
+    distinct_field: str | None,
+    precision: int,
+) -> Summary:
+    """One summary of the entries, which must not be empty."""
+    assert entries, "summarize needs entries"
+    metrics = _metrics(entries, absent, precision)
+    count = float(len(entries))
+    metrics[SIZE_COUNT] = {"value": count, "min": count, "max": count, "sum": count}
+    if distinct_field is not None:
+        found = {e.value(distinct_field) for e in entries} - {None}
+        distinct = float(len(found))
+        metrics[SIZE_DISTINCT] = {
+            "value": distinct,
+            "min": distinct,
+            "max": distinct,
+            "sum": distinct,
+        }
+    return Summary(_metadata(entries, categories), metrics)
+
+
+def latest(entries: Sequence[Entry], time_field: str) -> str:
+    """The latest time of the entries, or empty when none has one."""
+    times = [str(t) for e in entries if (t := e.metadata.get(time_field)) is not None]
+    return max(times, default="")
+
+
+def by_time(
+    entries: Sequence[Entry], time_field: str, newest_first: bool
+) -> list[Entry]:
+    """The entries ordered by time. Entries without one come last."""
+    timed = [e for e in entries if time_field in e.metadata]
+    untimed = [e for e in entries if time_field not in e.metadata]
+    timed.sort(key=lambda e: str(e.metadata[time_field]), reverse=newest_first)
+    return timed + untimed
+
+
+def group_candidates(
+    categories: dict[str, Category], taken: list[Condition]
+) -> list[str]:
+    """Fields worth slicing or grouping by, other than those taken."""
+    used = {c.field for c in taken}
+    return sorted(
+        name
+        for name, category in categories.items()
+        if category is Category.GROUP and name not in used
+    )

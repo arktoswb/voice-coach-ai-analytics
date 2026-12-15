@@ -10,10 +10,10 @@ app.core.deps), never by reading files itself.
 import json
 import logging
 import re
-from datetime import date
+from datetime import date, datetime
 from enum import StrEnum
 from pathlib import Path
-from typing import Any, Self
+from typing import Annotated, Any, Literal, Self
 
 from pydantic import (
     BaseModel,
@@ -359,6 +359,135 @@ class HistoricConfig(_Model):
         return self
 
 
+# configs/metrics.json
+
+
+class AbsentMetrics(StrEnum):
+    """What a table row does with a metric some of its entries lack."""
+
+    # Count it as 0, for metrics not recorded when 0.
+    NULLIFY = "nullify"
+    # Use the entries that have it.
+    ACCEPT_SUBSET = "accept_subset"
+    # Leave the metric out of the row.
+    ALL_OR_NOTHING = "all_or_nothing"
+
+
+class SortOrder(StrEnum):
+    ASC = "asc"
+    DESC = "desc"
+
+
+class EntryOrder(StrEnum):
+    """The order of entries within a group of logs."""
+
+    NEWEST_FIRST = "newest_first"
+    OLDEST_FIRST = "oldest_first"
+
+
+class Aggregate(StrEnum):
+    """What a time series line computes for each bucket."""
+
+    COUNT = "count"
+    SUM = "sum"
+    MEAN = "mean"
+    MIN = "min"
+    MAX = "max"
+    DISTINCT = "distinct"
+    RETURNING = "returning"
+    RETENTION = "retention"
+
+
+class MetricsEntity(_Model):
+    description: str
+    # The metadata field that places an entry in time.
+    time_field: str
+    # The field whose distinct values tables and lines count, such as users.
+    distinct_field: str | None
+    # Fields the loader puts in an entry's details, shown only when the entry
+    # is opened, never aggregated.
+    detail_fields: list[str]
+
+
+class LogsPage(_Model):
+    description: str
+    default: int = Field(ge=1)
+    max: int = Field(ge=1)
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if self.default > self.max:
+            raise ValueError("logs_page: default is more than max")
+        return self
+
+
+class TimeSeriesConfig(_Model):
+    description: str
+    # Buckets start at the origin plus a whole number of buckets, so a week
+    # starts on the origin's weekday.
+    bucket_origin: datetime
+    # Bucket sizes by name, in seconds.
+    granularities: dict[str, float]
+    max_buckets: int = Field(ge=1)
+    max_slices: int = Field(ge=1)
+    other_slice: str
+    missing_slice: str
+    retention_min_previous: int = Field(ge=1)
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if self.bucket_origin.tzinfo is None:
+            raise ValueError("bucket_origin needs a UTC offset")
+        if any(s <= 0 for s in self.granularities.values()):
+            raise ValueError("granularities must be positive")
+        return self
+
+
+class TelemetryEntries(_Model):
+    description: str
+    # By a JSON field of the event, the prefix of the entry fields it becomes.
+    flatten: dict[str, str]
+
+
+class AgentCallEntries(_Model):
+    description: str
+    # The status of a call that succeeded. Any other counts as failed.
+    succeeded_status: str
+
+
+class ResultCache(_Model):
+    description: str
+    max_results: int = Field(ge=0)
+
+
+class MetricsConfig(_Model):
+    """configs/metrics.json"""
+
+    description: str
+    round_precision: int = Field(ge=0)
+    # The prefix of the fields that describe an entry's user, such as
+    # user/name.
+    user_prefix: str
+    cache: ResultCache
+    logs_page: LogsPage
+    time_series: TimeSeriesConfig
+    entities: dict[str, MetricsEntity]
+    telemetry_events: TelemetryEntries
+    agent_calls: AgentCallEntries
+
+
+# configs/system/viewer_session.json
+
+
+class ViewerSessionConfig(_Model):
+    description: str
+    cookie_name: str
+    # Bytes of randomness in a session id.
+    id_bytes: int = Field(ge=16)
+    max_age_days: int = Field(ge=1)
+    max_state_bytes: int = Field(ge=1)
+
+
 # configs/dashboards.json
 
 
@@ -378,17 +507,93 @@ def _check_unique(ids: list[str], what: str) -> None:
         raise ValueError(f"{what} ids must be unique")
 
 
-class DashboardView(_Model):
+class _ViewBase(_Model):
     id: str
     title: str
     description: str
-    type: ViewType
-    entities: list[str] = Field(min_length=1)
+    # The metrics entity the view reads, a key of entities in metrics.json.
+    entity: str
+    # Filters always applied, as conditions. A viewer adds their own.
+    filters: list[str] = []
 
     @model_validator(mode="after")
     def _check(self) -> Self:
         _check_id(self.id)
         return self
+
+
+class TableView(_ViewBase):
+    type: Literal[ViewType.TABLE]
+    # One row per value of these, as conditions. Empty: one row of all.
+    slices: list[str]
+    # The fields shown, in order. Empty: every field.
+    columns: list[str]
+    sort_by: str | None
+    sort_order: SortOrder
+    absent_metrics: AbsentMetrics
+
+
+class LogsView(_ViewBase):
+    type: Literal[ViewType.LOGS]
+    # Group the entries by these, as conditions. Empty: one by one.
+    groups: list[str]
+    # The fields shown for each entry, in order.
+    columns: list[str]
+    entry_order: EntryOrder
+
+
+class SeriesLine(_Model):
+    label: str
+    aggregate: Aggregate
+    # The field aggregated. count takes none; distinct, returning and
+    # retention take the entity's distinct_field when none is given.
+    field: str | None = None
+    filters: list[str] = []
+    # One line per value of this field.
+    slice_field: str | None = None
+    # retention only: below this many values in the bucket before, null.
+    # Default: retention_min_previous of metrics.json.
+    min_previous: int | None = Field(default=None, ge=1)
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if self.aggregate is Aggregate.COUNT and self.field is not None:
+            raise ValueError(f"line {self.label}: count takes no field")
+        needs = {Aggregate.SUM, Aggregate.MEAN, Aggregate.MIN, Aggregate.MAX}
+        if self.aggregate in needs and self.field is None:
+            raise ValueError(f"line {self.label}: {self.aggregate} needs a field")
+        if self.min_previous is not None and self.aggregate is not (
+            Aggregate.RETENTION
+        ):
+            raise ValueError(f"line {self.label}: min_previous is for retention")
+        return self
+
+
+class SeriesGraph(_Model):
+    id: str
+    title: str
+    description: str
+    # A key of time_series.granularities in metrics.json.
+    granularity: str
+    lines: list[SeriesLine] = Field(min_length=1)
+
+
+class TimeseriesView(_ViewBase):
+    type: Literal[ViewType.TIMESERIES]
+    # How many days back from now the graphs start. None: from the first
+    # entry.
+    days: int | None = Field(ge=1)
+    graphs: list[SeriesGraph] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _check_graphs(self) -> Self:
+        _check_unique([g.id for g in self.graphs], f"view {self.id}: graph")
+        return self
+
+
+DashboardView = Annotated[
+    TableView | LogsView | TimeseriesView, Field(discriminator="type")
+]
 
 
 class DashboardEntry(_Model):
@@ -403,6 +608,9 @@ class DashboardEntry(_Model):
         _check_unique([v.id for v in self.views], f"dashboard {self.id}: view")
         return self
 
+    def view(self, id: str) -> TableView | LogsView | TimeseriesView | None:
+        return next((v for v in self.views if v.id == id), None)
+
 
 class DashboardsConfig(_Model):
     description: str
@@ -412,6 +620,9 @@ class DashboardsConfig(_Model):
     def _check(self) -> Self:
         _check_unique([d.id for d in self.dashboards], "dashboard")
         return self
+
+    def dashboard(self, id: str) -> DashboardEntry | None:
+        return next((d for d in self.dashboards if d.id == id), None)
 
 
 class AppConfig(_Model):
@@ -423,6 +634,8 @@ class AppConfig(_Model):
     change_feed: ChangeFeedConfig
     entities: EntitiesConfig
     historic: HistoricConfig
+    metrics: MetricsConfig
+    viewer_session: ViewerSessionConfig
     dashboards: DashboardsConfig
     secrets: Secrets
 
@@ -437,6 +650,18 @@ class AppConfig(_Model):
             self.dashboard_server.port,
         ):
             raise ValueError("server and dashboard_server need different ports")
+        metrics = self.metrics
+        for dashboard in self.dashboards.dashboards:
+            for view in dashboard.views:
+                where = f"dashboards.json, view {dashboard.id}/{view.id}"
+                if view.entity not in metrics.entities:
+                    raise ValueError(f"{where}: no entity {view.entity} in metrics")
+                if isinstance(view, TimeseriesView):
+                    for graph in view.graphs:
+                        if graph.granularity not in metrics.time_series.granularities:
+                            raise ValueError(
+                                f"{where}: no granularity {graph.granularity}"
+                            )
         return self
 
 
@@ -451,6 +676,8 @@ CONFIG_FILES: dict[str, tuple[str, type[BaseModel]]] = {
     "change_feed": ("system/change_feed.json", ChangeFeedConfig),
     "entities": ("entities.json", EntitiesConfig),
     "historic": ("historic.json", HistoricConfig),
+    "metrics": ("metrics.json", MetricsConfig),
+    "viewer_session": ("system/viewer_session.json", ViewerSessionConfig),
     "dashboards": ("dashboards.json", DashboardsConfig),
 }
 

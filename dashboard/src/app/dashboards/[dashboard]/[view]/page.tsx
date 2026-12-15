@@ -22,7 +22,7 @@ export default function ViewPage() {
       <h1 className="text-xl font-semibold">{view.title}</h1>
       <p className="text-slate-600">{view.description}</p>
       <p className="text-sm text-slate-500">
-        A {view.type} view of {view.entities.join(", ")}. No data yet: it comes with the change feed reader.
+        A {view.type} view of {view.entity}. The backend serves its data at /analytics/{view.entity}/.
       </p>
     </div>
   );

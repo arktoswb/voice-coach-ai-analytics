@@ -10,10 +10,13 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import AppConfig, load_config
 from app.core.database import make_engine, make_session_factory, upgrade
-from app.routers import dashboards, feed, health, status
+from app.routers import dashboards, feed, health, session, status
+from app.routers.analytics.factory import make_router
 from app.services.change_feed import entities
 from app.services.change_feed.reader import Reader
 from app.services.historic import freeze
+from app.services.metrics import store
+from app.services.metrics.store import MetricsStore
 from app.services.source_service.client import SourceService
 
 
@@ -27,6 +30,7 @@ def create_app(
     config = config or load_config()
     entities.check_config(config)
     freeze.check_config(config)
+    store.check_config(config)
     # Does nothing when logging is already set up, as under pytest.
     logging.basicConfig(level=logging.INFO, format=config.server.log_format)
 
@@ -56,8 +60,12 @@ def create_app(
     app.state.config = config
     app.state.session_factory = make_session_factory(engine)
     app.state.source_service = SourceService(config, source_transport)
+    app.state.metrics_store = MetricsStore(config, app.state.session_factory)
     app.state.reader = Reader(
-        config, app.state.session_factory, app.state.source_service
+        config,
+        app.state.session_factory,
+        app.state.source_service,
+        on_change=app.state.metrics_store.invalidate,
     )
 
     app.add_middleware(
@@ -72,6 +80,9 @@ def create_app(
     app.include_router(status.router, tags=["status"])
     app.include_router(feed.router, tags=["feed"])
     app.include_router(dashboards.router, tags=["dashboards"])
+    app.include_router(session.router, tags=["session"])
+    for entity in config.metrics.entities:
+        app.include_router(make_router(entity))
     return app
 
 

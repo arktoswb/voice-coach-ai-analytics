@@ -1,0 +1,7 @@
+{
+  "description": "Each browser that opens the dashboard gets a viewer session: a random id in a cookie, and in the DB the dashboard view it has open and its filters per view, so a refresh opens the same view with the same filters. Not a login. id_bytes: the bytes of randomness in a session id. Sessions not used for max_age_days are deleted. max_state_bytes: the largest state, as JSON, a session may store.",
+  "cookie_name": "analytics_viewer",
+  "id_bytes": 32,
+  "max_age_days": 90,
+  "max_state_bytes": 65536
+}

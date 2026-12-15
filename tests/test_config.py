@@ -1,6 +1,7 @@
 import json
 import re
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -12,6 +13,7 @@ from app.core.config import (
     Secrets,
     load_config,
 )
+from app.main import create_app
 
 
 def test_repo_configs_load(config: AppConfig) -> None:
@@ -113,3 +115,49 @@ def test_only_the_loader_reads_configs_and_environment() -> None:
         and FORBIDDEN.search(path.read_text())
     ]
     assert offenders == []
+
+
+def _first_view(configs_copy: Path) -> tuple[Path, dict[str, Any], dict[str, Any]]:
+    path = configs_copy / "dashboards.json"
+    data = json.loads(path.read_text())
+    return path, data, data["dashboards"][0]["views"][0]
+
+
+def test_a_view_of_an_unknown_entity_fails(configs_copy: Path) -> None:
+    path, data, view = _first_view(configs_copy)
+    view["entity"] = "nothing"
+    path.write_text(json.dumps(data))
+    with pytest.raises(ConfigError, match="no entity nothing"):
+        load_config(configs_copy, env_file=None)
+
+
+def test_a_view_with_a_wrong_condition_fails_at_startup(configs_copy: Path) -> None:
+    path, data, view = _first_view(configs_copy)
+    view["filters"] = ["field:between:a"]
+    path.write_text(json.dumps(data))
+    config = load_config(configs_copy, env_file=None)
+    with pytest.raises(ConfigError, match="between"):
+        create_app(config)
+
+
+def test_metrics_entities_must_match_the_loaders(configs_copy: Path) -> None:
+    path = configs_copy / "metrics.json"
+    data = json.loads(path.read_text())
+    data["entities"]["extra"] = next(iter(data["entities"].values()))
+    path.write_text(json.dumps(data))
+    with pytest.raises(ConfigError, match="loader"):
+        create_app(load_config(configs_copy, env_file=None))
+
+
+def test_a_line_without_the_field_its_aggregate_needs_fails(
+    configs_copy: Path,
+) -> None:
+    path = configs_copy / "dashboards.json"
+    data = json.loads(path.read_text())
+    view = next(
+        v for d in data["dashboards"] for v in d["views"] if v["type"] == "timeseries"
+    )
+    view["graphs"][0]["lines"][0] = {"label": "x", "aggregate": "mean"}
+    path.write_text(json.dumps(data))
+    with pytest.raises(ConfigError, match="needs a field"):
+        load_config(configs_copy, env_file=None)

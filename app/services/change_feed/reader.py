@@ -15,6 +15,7 @@ depend on it running.
 import asyncio
 import logging
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime
 
@@ -54,8 +55,12 @@ class Reader:
         config: AppConfig,
         session_factory: sessionmaker[Session],
         source: SourceService,
+        on_change: Callable[[], None] | None = None,
     ) -> None:
         self._config = config
+        # Called after a pull that changed the analytics data, even one that
+        # failed after applying some changes.
+        self._on_change = on_change
         self._session_factory = session_factory
         self._source = source
         self._lock = threading.Lock()
@@ -90,6 +95,9 @@ class Reader:
                 logger.exception("Pulling the change feed failed")
             result.finished_at = utc_now()
             self.last_result = result
+            changed = result.applied or result.rebuilt or result.frozen_days
+            if changed and self._on_change is not None:
+                self._on_change()
             return result
 
     def _pull(self, db: Session, result: PullResult) -> None:
