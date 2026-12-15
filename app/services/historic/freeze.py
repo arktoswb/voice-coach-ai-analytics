@@ -11,7 +11,7 @@ from collections import defaultdict
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import Column, select
+from sqlalchemy import JSON, Column, select
 from sqlalchemy.orm import Session
 
 from app.core.config import AppConfig, ConfigError, HistoricMetric
@@ -25,10 +25,30 @@ NO_GROUP = ""
 ONE_DAY = timedelta(days=1)
 
 
+def _check_field(where: str, columns: Any, field: str) -> None:
+    if field not in columns:
+        raise ConfigError(f"{where}: no field {field}")
+    if isinstance(columns[field].type, JSON):
+        # Read back as a dict or list: no single value to count.
+        raise ConfigError(f"{where}: {field} holds JSON, not one value")
+
+
 def check_config(config: AppConfig) -> None:
     """Raise ConfigError when a metric names an entity or field this repo does
-    not have, or groups by a field that names a user."""
-    for metric in config.historic.metrics:
+    not have, or counts by a field that holds JSON, or when a groupable field
+    is missing, holds JSON or names a user. That group_by uses only groupable
+    fields is checked when the config loads."""
+    historic = config.historic
+    for entity, fields in historic.groupable.items():
+        where = f"historic.json, groupable of {entity}"
+        model = ENTITY_MODELS.get(entity)
+        if model is None:
+            raise ConfigError(f"{where}: no such entity")
+        for field in fields:
+            _check_field(where, table_of(model).columns, field)
+            if field in user_fields(config, entity):
+                raise ConfigError(f"{where}: {field} names a user")
+    for metric in historic.metrics:
         where = f"historic.json, metric {metric.id}"
         model = ENTITY_MODELS.get(metric.entity)
         if model is None:
@@ -37,13 +57,8 @@ def check_config(config: AppConfig) -> None:
         time = columns.get(metric.time_field)
         if time is None or not isinstance(time.type, UTCDateTime):
             raise ConfigError(f"{where}: {metric.time_field} is not a time field")
-        for field in (metric.group_by, metric.distinct_field):
-            if field is not None and field not in columns:
-                raise ConfigError(f"{where}: no field {field}")
-        if metric.group_by is not None and (
-            metric.group_by in user_fields(config, metric.entity)
-        ):
-            raise ConfigError(f"{where}: group_by {metric.group_by} names a user")
+        if metric.distinct_field is not None:
+            _check_field(where, columns, metric.distinct_field)
 
 
 def days_to_freeze(
@@ -79,6 +94,11 @@ def _count(
         group if group is not None else time,
         distinct if distinct is not None else time,
     ).where(time < end)
+    if metric.count is not CountKind.TOTAL:
+        # Only a total needs the rows from before the days it counts. The
+        # others read the days being frozen, not all the history.
+        start = datetime.combine(days[0], datetime.min.time(), UTC)
+        query = query.where(time >= start)
     rows: list[tuple[datetime, Any, Any]] = [tuple(r) for r in db.execute(query)]
     wanted = set(days)
     counts: dict[tuple[date, str], int] = defaultdict(int)

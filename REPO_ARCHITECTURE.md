@@ -26,7 +26,7 @@ This repo is the analytics service. It has a backend with its own DB and a web d
     - `database.json`. DB URL. A SQLite file in `data/`.
     - `change_feed.json`. The service this repo reads: its URL and feed paths, the service API version this repo is built against, the version headers, the analytics key header and secret, the error codes that start a rebuild, the refresh interval, whether the timer pulls, the log level of a failed pull, and how many changes or snapshot rows to ask for in one request (`page.limit`).
   - `entities.json`. The names here of entities the feed names otherwise. Opt-in: by entity, the payload fields this repo stores, each used by a view; any other field is skipped. Also the entity of the service's users, and what happens to the rows that name a user when the user is deleted: removed, or kept without the user, as the service does.
-  - `historic.json`. Historic Data: the date the daily counts start, and each metric: its entity, time field, kind of count (total, in the day, distinct values in the day) and optional group.
+  - `historic.json`. Historic Data: the date the daily counts start, the fields that may be grouped by (opt-in, never one that identifies a person), and each metric: its entity, time field, kind of count (total, in the day, distinct values in the day) and optional group.
 - `data/`. Local SQLite DB file. Gitignored, created on first run.
 - `app/`. Backend source code: boilerplate that implements the configs.
   - `main.py`. `create_app()` and the `serve` entry point (backend alone).

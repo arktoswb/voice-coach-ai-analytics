@@ -62,6 +62,9 @@ class Reader:
         self._stopping = threading.Event()
         # The last pull's result, since the backend started.
         self.last_result: PullResult | None = None
+        # The checkpoint the service last confirmed as acknowledged. None
+        # until the first acknowledgement since the backend started.
+        self._acknowledged: int | None = None
 
     def _check_stop(self) -> None:
         if self._stopping.is_set():
@@ -114,8 +117,7 @@ class Reader:
             db.commit()
             result.applied += len(new)
             result.last_sequence = state.last_sequence
-            if new:
-                self._source.acknowledge(state.last_sequence)
+            self._acknowledge(state.last_sequence)
             if not page.has_more:
                 break
             if not new:
@@ -125,6 +127,15 @@ class Reader:
         state.last_pull_at = utc_now()
         db.commit()
         result.frozen_days = freeze(db, config, result.started_at)
+
+    def _acknowledge(self, through: int) -> None:
+        """Acknowledge the saved checkpoint unless the service already
+        confirmed it. Also on a page without changes: a pull that saved its
+        checkpoint and then failed to acknowledge it is caught up by the next
+        one, even when no new change comes."""
+        if self._acknowledged is not None and through <= self._acknowledged:
+            return
+        self._acknowledged = self._source.acknowledge(through).acknowledged_through
 
     def _rebuild(self, db: Session, result: PullResult) -> FeedState:
         try:

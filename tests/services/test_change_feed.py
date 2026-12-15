@@ -377,3 +377,35 @@ def test_stored_fields_must_match_the_table(configs_copy: Path, change: str) -> 
     path.write_text(json.dumps(data))
     with pytest.raises(ConfigError, match="stored of artifacts"):
         create_app(load_config(configs_copy, env_file=None))
+
+
+def test_a_failed_acknowledgement_is_retried_without_new_changes(
+    app: FastAPI, feed: FakeFeed
+) -> None:
+    reader_of(app).pull()
+    feed.upsert("users", 1, user(NOW))
+    paths = feed.config.change_feed.source_service.paths
+    feed.failures[paths.acknowledge] = httpx2.Response(503, content=b"down")
+
+    failed = reader_of(app).pull()
+
+    # Applied and saved, but not acknowledged.
+    assert failed.error is not None
+    assert count(app, User) == 1
+    assert feed.acknowledged_through < feed.sequence
+
+    # No new change: the next pull still acknowledges the saved checkpoint.
+    assert reader_of(app).pull().error is None
+    assert feed.acknowledged_through == feed.sequence
+
+
+def test_a_confirmed_checkpoint_is_not_acknowledged_again(
+    app: FastAPI, feed: FakeFeed
+) -> None:
+    feed.upsert("users", 1, user(NOW))
+    reader_of(app).pull()
+    paths = feed.config.change_feed.source_service.paths
+    before = sum(1 for c in feed.calls if c.url.path == paths.acknowledge)
+    reader_of(app).pull()
+    after = sum(1 for c in feed.calls if c.url.path == paths.acknowledge)
+    assert after == before

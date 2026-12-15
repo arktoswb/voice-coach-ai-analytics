@@ -22,7 +22,7 @@
         "make install and make dev: install everything, run the backend and the dashboard together.",
         "Feed reader: the analytics data the dashboard views use, with telemetry events, filled from the change feed every refresh interval or on POST /feed/pull, idempotent, rebuilt from the snapshot on a new DB or a gap.",
         "configs/entities.json: the fields stored for each entity, opt-in; the feed's session_logs named coach_session_logs here, apart from telemetry sessions; what a user delete does to the rows that name the user.",
-        "Historic Data: anonymous counts per day from configs/historic.json, frozen so they survive deletions."
+        "Historic Data: anonymous counts per day from configs/historic.json, frozen so they survive deletions, grouped only by fields declared groupable."
       ],
       "compatibility": "In development: no compatibility promised yet."
     }

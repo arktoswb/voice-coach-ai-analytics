@@ -9,7 +9,7 @@ import httpx2
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from app.core.config import AppConfig, ConfigError, HistoricMetric, load_config
 from app.core.config import HistoricCount as CountKind
@@ -145,6 +145,13 @@ def test_no_days_before_start_or_today(historic_config: AppConfig) -> None:
     assert days[-1] == TODAY - timedelta(days=1)
 
 
+def _declare_groupable(configs: Path, entity: str, field: str) -> None:
+    path = configs / "historic.json"
+    data = json.loads(path.read_text())
+    data["groupable"].setdefault(entity, []).append(field)
+    path.write_text(json.dumps(data))
+
+
 def _write(configs: Path, name: str, change: dict[str, object]) -> None:
     path = configs / name
     data = json.loads(path.read_text())
@@ -152,11 +159,16 @@ def _write(configs: Path, name: str, change: dict[str, object]) -> None:
     path.write_text(json.dumps(data))
 
 
-def test_grouping_by_a_user_fails(configs_copy: Path) -> None:
-    bad = metric(
-        "by_user", "artifacts", "created_at", CountKind.TOTAL, group_by="user_id"
-    )
+def test_grouping_by_an_undeclared_field_fails(configs_copy: Path) -> None:
+    # Any field not declared groupable, such as a name, is refused.
+    bad = metric("by_name", "users", "created_at", CountKind.TOTAL, group_by="name")
     _write(configs_copy, "historic.json", {"metrics": [bad.model_dump(mode="json")]})
+    with pytest.raises(ConfigError, match="not in groupable"):
+        load_config(configs_copy, env_file=None)
+
+
+def test_declaring_a_user_field_groupable_fails(configs_copy: Path) -> None:
+    _declare_groupable(configs_copy, "artifacts", "user_id")
     config = load_config(configs_copy, env_file=None)
     with pytest.raises(ConfigError, match="names a user"):
         freeze.check_config(config)
@@ -189,3 +201,45 @@ def test_a_user_delete_rule_for_an_unknown_entity_fails(configs_copy: Path) -> N
     config = load_config(configs_copy, env_file=None)
     with pytest.raises(ConfigError, match="nowhere"):
         create_app(config)
+
+
+def test_a_json_distinct_field_fails(configs_copy: Path) -> None:
+    bad = metric(
+        "x", "agent_calls", "created_at", CountKind.DISTINCT, distinct_field="input"
+    )
+    _write(configs_copy, "historic.json", {"metrics": [bad.model_dump(mode="json")]})
+    config = load_config(configs_copy, env_file=None)
+    with pytest.raises(ConfigError, match="holds JSON"):
+        create_app(config)
+
+
+def test_a_json_groupable_field_fails(configs_copy: Path) -> None:
+    _declare_groupable(configs_copy, "agent_calls", "input")
+    config = load_config(configs_copy, env_file=None)
+    with pytest.raises(ConfigError, match="holds JSON"):
+        create_app(config)
+
+
+def test_later_days_count_only_their_own_rows(historic_config: AppConfig) -> None:
+    feed = FakeFeed(historic_config)
+    first = historic_config.historic.start_date
+    yesterday = TODAY - timedelta(days=1)
+    feed.upsert("users", 1, user(at(first)))
+    feed.upsert("users", 2, user(at(yesterday)))
+    feed.upsert("artifacts", 1, artifact(1, at(first)))
+    feed.upsert("artifacts", 2, artifact(2, at(yesterday)))
+    app = create_app(
+        historic_config, source_transport=httpx2.MockTransport(feed.handle)
+    )
+    with TestClient(app):
+        pull(app)
+        with app.state.session_factory() as db:
+            db.execute(delete(HistoricCount))
+            db.execute(delete(HistoricDay).where(HistoricDay.day == yesterday))
+            db.commit()
+            # Only yesterday is left to freeze; older rows are not counted in it.
+            assert freeze.freeze(db, historic_config, at(TODAY)) == [yesterday]
+        frozen = counts(app)
+    assert frozen[yesterday, "artifacts_new", ""] == 1
+    # A total still counts every row from before the day's end.
+    assert frozen[yesterday, "users", ""] == 2

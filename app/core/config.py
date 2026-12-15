@@ -340,11 +340,22 @@ class HistoricConfig(_Model):
     description: str
     start_date: date
     missing_group: str
+    # By entity, the only fields group_by may use: categorical fields that
+    # never identify a person.
+    groupable: dict[str, list[str]]
     metrics: list[HistoricMetric]
 
     @model_validator(mode="after")
     def _check(self) -> Self:
         _check_unique([m.id for m in self.metrics], "historic metric")
+        for m in self.metrics:
+            if m.group_by is not None and m.group_by not in self.groupable.get(
+                m.entity, []
+            ):
+                raise ValueError(
+                    f"metric {m.id}: group_by {m.group_by} is not in "
+                    f"groupable of {m.entity}"
+                )
         return self
 
 

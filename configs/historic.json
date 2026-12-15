@@ -1,7 +1,12 @@
 {
-  "description": "Historic Data: anonymous counts per day, frozen once the day is over and never recomputed, so charts keep their past when users or rows are deleted later. After each successful pull, every UTC day from start_date through yesterday not yet frozen is counted from the current data and frozen. Each metric counts rows of one entity by time_field: total counts the rows from before the day's end, in_period the rows within the day, distinct the different values of distinct_field within the day. group_by splits a count by the values of one field; a row without a value counts under missing_group. Counts never name a user: group_by must be a field with few values, such as a status, and never the user field. distinct_field may be the user field, since only the number of users is kept.",
+  "description": "Historic Data: anonymous counts per day, frozen once the day is over and never recomputed, so charts keep their past when users or rows are deleted later. After each successful pull, every UTC day from start_date through yesterday not yet frozen is counted from the current data and frozen. Each metric counts rows of one entity by time_field: total counts the rows from before the day's end, in_period the rows within the day, distinct the different values of distinct_field within the day. group_by splits a count by the values of one field; a row without a value counts under missing_group. Counts never name a user, and frozen days outlive user deletes, so grouping is opt-in: groupable lists, by entity, the only fields group_by may use. List only categorical fields with few values that never identify a person, such as a status or a setting, never a name, an email, a message or a user id. distinct_field may be any field without JSON, even the user field, since only the number of values is kept. Neither a groupable field nor distinct_field may hold JSON, such as agent_calls.input: it has no single value to count.",
   "start_date": "2026-12-01",
   "missing_group": "none",
+  "groupable": {
+    "users": ["theme", "voice_id"],
+    "agent_calls": ["agent", "status"],
+    "telemetry_events": ["event"]
+  },
   "metrics": [
     {"id": "users_total", "description": "Users", "entity": "users", "time_field": "created_at", "count": "total"},
     {"id": "users_new", "description": "New users", "entity": "users", "time_field": "created_at", "count": "in_period"},
