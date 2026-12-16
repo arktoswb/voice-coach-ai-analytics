@@ -12,8 +12,8 @@
   "versions": [
     {
       "version": "0.1.0",
-      "status": "development",
-      "released_on": null,
+      "status": "released",
+      "released_on": "2026-12-16",
       "changes": [
         "Repo scaffold: FastAPI backend with a typed config loader, its own SQLite DB with Alembic migrations, a Next.js dashboard, CI.",
         "Configs for the service URL, the analytics key, the refresh interval and the dashboard list.",
@@ -38,9 +38,10 @@
         "Series say when their last bucket is not over, such as this week; graphs leave it out, and their tables show it as so far.",
         "Graph lines run across days or weeks without a value, such as a ratio under its min_denominator.",
         "Table cells of fields in ms, such as latency_ms and its parts, show seconds, under a header named in seconds, such as latency_s.",
-        "Every metric's summary has its median and p95, as table columns such as latency_ms/p95; A/B results show them."
+        "Every metric's summary has its median and p95, as table columns such as latency_ms/p95; A/B results show them.",
+        "README: what the repo is for, what is and is not included, scale, why a separate repo and DB, screenshots."
       ],
-      "compatibility": "In development: no compatibility promised yet."
+      "compatibility": "First release. Later versions migrate its analytics DB."
     }
   ]
 }
