@@ -108,7 +108,7 @@
       "entity": "agent_calls",
       "filters": ["experiment"],
       "slices": ["experiment", "variant"],
-      "columns": ["size/count", "failed", "latency_ms", "tokens_input", "tokens_output", "created_at"],
+      "columns": ["size/count", "failed", "latency_ms", "tokens_input", "tokens_output"],
       "sort_by": null,
       "sort_order": "desc",
       "absent_metrics": "accept_subset"

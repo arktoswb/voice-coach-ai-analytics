@@ -169,7 +169,9 @@ export type Summary = {
 
 export type TableResponse = {
   columns: { field: string; unit: "timestamp" | "number" | "string" }[];
-  rows: { key: Record<string, unknown>; cells: Record<string, Cell | null> }[];
+  // key: the row's slices' values. common: the fields worth slicing by with
+  // one value in all the row's entries, other than its slices.
+  rows: { key: Record<string, unknown>; common: Record<string, unknown>; cells: Record<string, Cell | null> }[];
   filters: string[];
   slices: string[];
   slice_options: SliceOption[];

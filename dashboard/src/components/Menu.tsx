@@ -42,11 +42,11 @@ export function Menu() {
     <div className="space-y-3">
       <Link
         href="/"
-        className={`flex items-center gap-2 rounded-md p-2 text-sm ${
-          pathname === "/" ? "bg-gray-600" : "bg-gray-800 hover:bg-gray-900"
+        className={`flex w-full items-center justify-center gap-2 rounded-md px-4 py-2 text-sm transition-colors ${
+          pathname === "/" ? "cursor-default bg-gray-600 text-gray-100" : "bg-gray-800 hover:bg-gray-900"
         }`}
       >
-        <Home size={14} />
+        <Home size={16} className="shrink-0" />
         All dashboards
       </Link>
       {error && !data && <p className="text-red-300">{error}</p>}
@@ -58,7 +58,7 @@ export function Menu() {
           >
             {dashboard.title}
           </div>
-          <div className="space-y-1">
+          <div className="space-y-2">
             {dashboard.views.map((view) => {
               const path = viewPath(dashboard, view);
               const active = pathname === path;
@@ -69,12 +69,12 @@ export function Menu() {
                   key={view.id}
                   href={query ? `${path}?${query}` : path}
                   title={view.description}
-                  className={`flex items-center gap-2 rounded-md px-3 py-1.5 text-sm ${
+                  className={`flex w-full items-center justify-center gap-2 rounded-md px-4 py-2 text-sm transition-colors ${
                     active ? "cursor-default bg-gray-600 text-gray-100" : "bg-gray-800 hover:bg-gray-900"
                   }`}
                 >
-                  <Icon size={14} className="shrink-0" />
-                  <span className="truncate">{view.title}</span>
+                  <Icon size={16} className="shrink-0" />
+                  <span className="text-center">{view.title}</span>
                 </Link>
               );
             })}

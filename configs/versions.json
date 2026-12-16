@@ -29,7 +29,8 @@
         "User lifespan (signup to latest event) in the users table, time since signup on telemetry events, and retention of users active 1 hour and 1 day after signup.",
         "Web dashboard: dashboard list, then timeseries, table and logs views in the control panel layout; view state, graphs a viewer edits or adds included, in the URL; Reset view; data freshness and a refresh button.",
         "POST .../series streams NDJSON line by line, for the view's graphs or a viewer's; GET /feed; share and retention lines take min_denominator.",
-        "Logs views may show groups as timelines: telemetry sessions with user, device, screens visited and events in time."
+        "Logs views may show groups as timelines: telemetry sessions with user, device, screens visited and events in time.",
+        "Tables: rows give the fields their entries have in common; the dashboard picks columns from a tree and opens a column's or a cell's details. Users table: one row until sliced."
       ],
       "compatibility": "In development: no compatibility promised yet."
     }

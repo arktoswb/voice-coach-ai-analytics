@@ -54,6 +54,10 @@ class TableParams:
 class Row:
     key: dict[str, Value | None]
     summary: Summary
+    # The fields worth slicing by (category group) with one value in all the
+    # row's entries, other than its slices: what its entries have in common,
+    # such as the theme of a row of users who all chose it.
+    common: dict[str, Value]
 
 
 @dataclass(frozen=True)
@@ -74,7 +78,11 @@ class Table:
         return {
             "columns": self.columns,
             "rows": [
-                {"key": r.key, "cells": {n: r.summary.cell(n) for n in names}}
+                {
+                    "key": r.key,
+                    "common": r.common,
+                    "cells": {n: r.summary.cell(n) for n in names},
+                }
                 for r in self.rows
             ],
             "filters": self.filters,
@@ -162,15 +170,25 @@ def create_table(
     filters = parse(params.filters)
     slices = parse_slices(params.slices)
     kept = keep(entries, filters)
-    rows = [
-        Row(
-            key={s.label: value for s, value in zip(slices, key, strict=True)},
-            summary=summarize(
-                found, categories, params.absent_metrics, distinct_field, precision
-            ),
+    sliced = {s.field for s in slices}
+    rows = []
+    for key, found in group(kept, slices):
+        summary = summarize(
+            found, categories, params.absent_metrics, distinct_field, precision
         )
-        for key, found in group(kept, slices)
-    ]
+        rows.append(
+            Row(
+                key={s.label: value for s, value in zip(slices, key, strict=True)},
+                summary=summary,
+                common={
+                    name: cell["value"]
+                    for name, cell in summary.metadata.items()
+                    if "value" in cell
+                    and categories.get(name) is Category.GROUP
+                    and name not in sliced
+                },
+            )
+        )
     names = params.columns or _all_columns(rows, distinct_field)
     if params.sort_by is not None:
         sort_by = params.sort_by

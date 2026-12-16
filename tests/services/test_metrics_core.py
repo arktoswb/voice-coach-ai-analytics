@@ -210,6 +210,26 @@ def test_slice_options_come_from_the_filtered_entries_only() -> None:
     assert slice_options(same, []) == []
 
 
+def test_a_table_row_shows_the_group_fields_its_entries_have_in_common() -> None:
+    entries = [
+        call("1", "create", NOW, model="fast", route="a"),
+        call("2", "create", NOW, model="fast", route="b"),
+        call("3", "remake", NOW, model="slow", route="a"),
+        call("4", "remake", NOW, model="slow", route="a"),
+    ]
+    table = create_table(
+        entries, categorize(entries), TableParams(slices=["agent"]), None, 2
+    )
+    commons = {row.key["agent"]: row.common for row in table.rows}
+    # The slice is the row's key, not repeated; a field that differs within
+    # a row is left out; time and unique fields are no groups.
+    assert commons == {
+        "create": {"model": "fast"},
+        "remake": {"model": "slow", "route": "a"},
+    }
+    assert table.public()["rows"][0]["common"] == {"model": "fast"}
+
+
 def test_table_keeps_true_and_1_apart_as_filters_do() -> None:
     entries = [
         Entry("a", {"x": True}, {}),

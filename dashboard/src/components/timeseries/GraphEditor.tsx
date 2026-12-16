@@ -332,8 +332,8 @@ function Conditions({
   );
 }
 
-// Values a viewer changes on the graph card without opening this editor,
-// used in the line's conditions as {id}.
+// Named values used in the line's conditions as {id}, such as a threshold,
+// so a value is changed here in one place.
 function Parameters({ line, onChange }: { line: SeriesLine; onChange: (line: SeriesLine) => void }) {
   const set = (index: number, update: Partial<SeriesLine["parameters"][number]>) =>
     onChange({ ...line, parameters: line.parameters.map((p, i) => (i === index ? { ...p, ...update } : p)) });
@@ -341,7 +341,7 @@ function Parameters({ line, onChange }: { line: SeriesLine; onChange: (line: Ser
     <div className="mt-3">
       <span className="mb-1 block text-sm font-medium">Parameters</span>
       <p className="mb-1 text-xs text-gray-500">
-        A value shown on the graph to change quickly, such as a threshold. Write it in a condition on its metric as {"{id}"}, such as
+        A named value, such as a threshold, set here and used in a condition on its metric as {"{id}"}, such as
         latency_ms:range:{"{slow_ms}"}:.
       </p>
       {line.parameters.map((parameter, index) => (

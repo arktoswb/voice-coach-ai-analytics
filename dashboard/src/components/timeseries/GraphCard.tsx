@@ -14,7 +14,7 @@ import {
 } from "recharts";
 import type { NameType, ValueType } from "recharts/types/component/DefaultTooltipContent";
 
-import { RATIO_AGGREGATES, type Aggregate, type SeriesGraph, type SeriesLine } from "@/lib/api";
+import { RATIO_AGGREGATES, type Aggregate, type SeriesGraph } from "@/lib/api";
 import { ColorSlots } from "@/lib/colors";
 import { formatDay, formatNumber, formatPercent } from "@/lib/format";
 import type { GraphData, GraphLine } from "@/lib/useSeriesStream";
@@ -33,13 +33,13 @@ function seriesName(graph: SeriesGraph, line: GraphLine): string {
 }
 
 // One graph of a timeseries view: its lines drawn as they come, a legend,
-// a crosshair tooltip with every series, a table view, and quick inputs for
-// its lines' parameters and ratio thresholds.
+// a crosshair tooltip with every series, and a table view. Its settings,
+// parameters and ratio thresholds included, are changed in the graph
+// editor.
 export function GraphCard({
   graph,
   data,
   changed,
-  onChange,
   onEdit,
   onRemove,
   onReset,
@@ -48,7 +48,6 @@ export function GraphCard({
   data: GraphData | undefined;
   // The viewer changed this configured graph: it can be reset.
   changed: boolean;
-  onChange: (graph: SeriesGraph) => void;
   onEdit: () => void;
   onRemove: () => void;
   onReset: () => void;
@@ -127,8 +126,6 @@ export function GraphCard({
           </IconButton>
         </div>
       </div>
-
-      <LineInputs graph={graph} onChange={onChange} />
 
       {series.length > 1 && (
         <ul className="mb-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-gray-700">
@@ -337,89 +334,5 @@ function DataTable({
         </tbody>
       </table>
     </div>
-  );
-}
-
-// Quick inputs for the values a viewer changes most: each line's parameters,
-// such as a latency threshold, and a ratio line's least denominator.
-function LineInputs({ graph, onChange }: { graph: SeriesGraph; onChange: (graph: SeriesGraph) => void }) {
-  const update = (index: number, line: SeriesLine) =>
-    onChange({ ...graph, lines: graph.lines.map((l, i) => (i === index ? line : l)) });
-  const inputs = graph.lines.flatMap((line, index) => [
-    ...line.parameters.map((parameter, p) => (
-      <NumberInput
-        key={`${line.label}-${parameter.id}`}
-        label={graph.lines.length > 1 ? `${line.label} ${parameter.id}` : parameter.id}
-        title={`${parameter.id}: a value of ${parameter.metric} used in this line's conditions`}
-        value={parameter.value}
-        onCommit={(value) =>
-          update(index, {
-            ...line,
-            parameters: line.parameters.map((x, i) => (i === p ? { ...x, value } : x)),
-          })
-        }
-      />
-    )),
-    ...(RATIO_AGGREGATES.includes(line.aggregate)
-      ? [
-          <NumberInput
-            key={`${line.label}-min`}
-            label={graph.lines.length > 1 ? `${line.label} min denominator` : "min denominator"}
-            title="The least denominator a bucket needs to show a value: the entries in it for a share, the distinct values in the bucket before for retention"
-            value={line.min_denominator ?? 1}
-            min={1}
-            onCommit={(value) =>
-              update(index, { ...line, min_denominator: Math.max(1, Math.round(value)) })
-            }
-          />,
-        ]
-      : []),
-  ]);
-  if (inputs.length === 0) {
-    return null;
-  }
-  return <div className="mb-2 flex flex-wrap gap-2">{inputs}</div>;
-}
-
-function NumberInput({
-  label,
-  title,
-  value,
-  min,
-  onCommit,
-}: {
-  label: string;
-  title: string;
-  value: number;
-  min?: number;
-  onCommit: (value: number) => void;
-}) {
-  const [text, setText] = useState(String(value));
-  const [seen, setSeen] = useState(value);
-  if (seen !== value) {
-    setSeen(value);
-    setText(String(value));
-  }
-  const commit = () => {
-    const number = Number(text);
-    if (text.trim() !== "" && Number.isFinite(number) && number !== value) {
-      onCommit(number);
-    } else {
-      setText(String(value));
-    }
-  };
-  return (
-    <label title={title} className="flex items-center gap-1 rounded bg-gray-100 px-2 py-1 text-xs text-gray-700">
-      {label}
-      <input
-        type="number"
-        value={text}
-        min={min}
-        onChange={(e) => setText(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => e.key === "Enter" && commit()}
-        className="w-20 rounded border border-gray-300 bg-white px-1 py-0.5 text-right tabular-nums"
-      />
-    </label>
   );
 }

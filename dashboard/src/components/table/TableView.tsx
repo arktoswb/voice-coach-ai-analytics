@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronDown, ChevronUp, Download, Loader2, X } from "lucide-react";
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 
 import {
   downloadPost,
@@ -19,11 +19,21 @@ import { useViewQuery } from "@/lib/useViewQuery";
 import { readTable, writeTable, type TableState } from "@/lib/viewState";
 
 import { Frame } from "../Frame";
+import { JsonPopup } from "../logs/JsonPopup";
 import { Chips, FilterHelp, Section, SliceHelp, TimeFilters } from "../Panel";
 import { ResetButton } from "../ResetButton";
+import { ColumnTree } from "./ColumnTree";
 
+// Every summary has these: its number of entries, and of distinct values of
+// the entity's distinct field, such as users.
 const SIZE_COLUMNS = ["size/count", "size/distinct"];
 
+type Details = { title: string; value: unknown };
+
+// A table: rows of the entries sliced, each with what its entries have in
+// common on the left, and a cell per column. Columns are picked in the
+// column selection tree above it; a column header or a cell opens its
+// details.
 export function TableView({ dashboard, view }: { dashboard: Dashboard; view: View }) {
   const read = useCallback((query: URLSearchParams) => readTable(view, query), [view]);
   const write = useCallback((state: TableState) => writeTable(view, state), [view]);
@@ -42,13 +52,37 @@ export function TableView({ dashboard, view }: { dashboard: Dashboard; view: Vie
     [view, state],
   );
   const { data, error, loading } = usePost<TableResponse>(`/analytics/${view.entity}/table`, body, dataVersion);
+  const [treeOpen, setTreeOpen] = useState(true);
+  const [details, setDetails] = useState<Details | null>(null);
 
   const sort = (field: string, order: "asc" | "desc") => setState({ ...state, sortBy: field, sortOrder: order });
-  const allFields = [
-    ...SIZE_COLUMNS.filter((c) => c !== "size/distinct" || schema?.distinct_field),
-    ...(schema?.fields.metadata.map((f) => f.field) ?? []),
-    ...(schema?.fields.metrics ?? []),
+  // No columns asks for every field: the columns the answer shows.
+  const shown = state.columns.length ? state.columns : (data?.columns.map((c) => c.field) ?? []);
+  const setColumns = (columns: string[]) => setState({ ...state, columns });
+  const groups = [
+    {
+      name: "metadata",
+      fields: schema?.fields.metadata.map((f) => f.field) ?? [],
+    },
+    {
+      name: "metrics",
+      fields: [
+        ...SIZE_COLUMNS.filter((c) => c !== "size/distinct" || schema?.distinct_field),
+        ...(schema?.fields.metrics ?? []),
+      ],
+    },
   ];
+  const describe = (field: string) => {
+    const metadata = schema?.fields.metadata.find((f) => f.field === field);
+    const column = data?.columns.find((c) => c.field === field);
+    return {
+      field,
+      kind: metadata ? "metadata" : "metric",
+      ...(metadata ? { category: metadata.category } : {}),
+      unit: column?.unit,
+      ...(data?.sort_by === field ? { sorted: data.sort_order } : {}),
+    };
+  };
 
   const panel = (
     <>
@@ -71,7 +105,7 @@ export function TableView({ dashboard, view }: { dashboard: Dashboard; view: Vie
           title="slices"
           items={state.slices}
           onChange={(slices) => setState({ ...state, slices })}
-          placeholder="e.g. agent"
+          placeholder="e.g. theme"
           color="green"
           suggestions={(data?.slice_options ?? []).map((o) => ({
             value: o.field,
@@ -79,18 +113,6 @@ export function TableView({ dashboard, view }: { dashboard: Dashboard; view: Vie
           }))}
           help={<SliceHelp what="row" />}
         />
-      </Section>
-      <Section title="Columns">
-        <Chips
-          title="columns"
-          items={state.columns}
-          onChange={(columns) => setState({ ...state, columns })}
-          placeholder="a field"
-          color="green"
-          ordered
-          suggestions={allFields.map((f) => ({ value: f }))}
-        />
-        <p className="text-gray-300">No columns: every field.</p>
       </Section>
     </>
   );
@@ -103,6 +125,21 @@ export function TableView({ dashboard, view }: { dashboard: Dashboard; view: Vie
       actions={customized && <ResetButton onReset={reset} />}
       panel={panel}
     >
+      <div className="sticky top-0 z-10 bg-white shadow-sm">
+        <button
+          onClick={() => setTreeOpen(!treeOpen)}
+          className="flex w-full items-center justify-between p-2 hover:bg-gray-50"
+          aria-expanded={treeOpen}
+        >
+          <span className="text-sm font-medium">Column selection</span>
+          {treeOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+        </button>
+        {treeOpen && schema && (
+          <div className="custom-scrollbar max-h-48 overflow-y-auto border-t border-gray-200 p-2">
+            <ColumnTree groups={groups} columns={shown} onChange={setColumns} />
+          </div>
+        )}
+      </div>
       <div className="p-2">
         {error && <p className="py-2 text-center text-xs text-red-600">{error}</p>}
         {!data && loading && <Loading />}
@@ -110,7 +147,7 @@ export function TableView({ dashboard, view }: { dashboard: Dashboard; view: Vie
           <>
             <div className="mb-2 flex items-center justify-between text-xs text-gray-600">
               <span className="flex items-center gap-2">
-                {data.rows.length} rows of {data.total_entries} entries
+                {data.rows.length} row{data.rows.length === 1 ? "" : "s"} of {data.total_entries} entries
                 {loading && <Loader2 size={12} className="animate-spin" />}
               </span>
               <button
@@ -122,42 +159,29 @@ export function TableView({ dashboard, view }: { dashboard: Dashboard; view: Vie
               </button>
             </div>
             <div className={`custom-scrollbar overflow-auto rounded bg-white shadow transition-opacity ${loading ? "opacity-60" : ""}`}>
-              <table className="min-w-full text-xs">
+              <table className="min-w-full">
                 <thead>
                   <tr className="bg-gray-200">
-                    {data.slices.length > 0 && (
-                      <th className="border-r border-b border-gray-300 p-2 text-left font-medium text-green-700">
-                        {data.slices.join(", ")}
-                      </th>
-                    )}
+                    <th className="border-r border-b border-gray-300 p-2 text-left align-bottom text-[11px] font-medium text-green-700">
+                      {data.slices.join(", ")}
+                    </th>
                     {data.columns.map((column) => (
                       <th key={column.field} className="group relative border-b border-gray-300 p-2 text-left align-bottom">
-                        <div className="mb-1 flex justify-end gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+                        <div className="mb-1 flex justify-end gap-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
                           <HeaderButton title="Sort descending" onClick={() => sort(column.field, "desc")}>
                             <ChevronDown size={12} />
                           </HeaderButton>
                           <HeaderButton title="Sort ascending" onClick={() => sort(column.field, "asc")}>
                             <ChevronUp size={12} />
                           </HeaderButton>
-                          <HeaderButton
-                            title="Remove column"
-                            onClick={() =>
-                              setState({
-                                ...state,
-                                columns: (state.columns.length ? state.columns : data.columns.map((c) => c.field)).filter(
-                                  (c) => c !== column.field,
-                                ),
-                              })
-                            }
-                          >
+                          <HeaderButton title="Remove column" onClick={() => setColumns(shown.filter((c) => c !== column.field))}>
                             <X size={12} className="text-red-500" />
                           </HeaderButton>
                         </div>
                         <button
-                          className={`flex items-center gap-1 font-medium break-all whitespace-pre-wrap ${filtered(column.field, state.filters) ? "text-blue-700" : ""}`}
-                          onClick={() =>
-                            sort(column.field, data.sort_by === column.field && data.sort_order === "desc" ? "asc" : "desc")
-                          }
+                          onClick={() => setDetails({ title: column.field, value: describe(column.field) })}
+                          title="Details"
+                          className={`flex items-end gap-1 rounded px-0.5 text-left text-[11px] leading-tight font-medium whitespace-pre-wrap hover:bg-blue-100 ${filtered(column.field, state.filters) ? "text-blue-700" : ""}`}
                         >
                           {column.field.replaceAll("/", "/\n")}
                           {data.sort_by === column.field &&
@@ -168,24 +192,38 @@ export function TableView({ dashboard, view }: { dashboard: Dashboard; view: Vie
                   </tr>
                 </thead>
                 <tbody>
-                  {data.rows.map((row, index) => (
-                    <tr key={index} className="border-b border-gray-200 hover:bg-gray-50">
-                      {data.slices.length > 0 && (
-                        <td className="border-r border-gray-200 bg-gray-100 p-2 text-green-700">
-                          {Object.entries(row.key).map(([name, value]) => (
-                            <div key={name} title={name}>
-                              {value === null ? <i className="text-gray-400">none</i> : formatValue(value)}
-                            </div>
-                          ))}
+                  {data.rows.map((row, index) => {
+                    const rowName = { ...row.key, ...row.common };
+                    return (
+                      <tr key={index} className="border-b border-gray-200 hover:bg-gray-50">
+                        <td className="border-r border-gray-200 bg-gray-100 p-2 align-top text-xs">
+                          <button
+                            onClick={() => setDetails({ title: "Row", value: { slices: row.key, common: row.common } })}
+                            className="w-full rounded text-left hover:bg-blue-100"
+                            title="Details"
+                          >
+                            <RowName slices={row.key} common={row.common} filters={state.filters} />
+                          </button>
                         </td>
-                      )}
-                      {data.columns.map((column) => (
-                        <td key={column.field} className="p-2 text-center tabular-nums">
-                          <CellValue cell={row.cells[column.field]} timestamp={column.unit === "timestamp"} />
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
+                        {data.columns.map((column) => {
+                          const cell = row.cells[column.field];
+                          return (
+                            <td key={column.field} className="p-0 text-center tabular-nums">
+                              {cell ? (
+                                <button
+                                  onClick={() => setDetails({ title: column.field, value: { row: rowName, column: column.field, ...cell } })}
+                                  className="h-full w-full p-2 hover:bg-blue-50"
+                                  title="Details"
+                                >
+                                  <CellValue cell={cell} timestamp={column.unit === "timestamp"} />
+                                </button>
+                              ) : null}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
               {data.rows.length === 0 && <p className="p-4 text-center text-gray-500">No entries match.</p>}
@@ -193,12 +231,45 @@ export function TableView({ dashboard, view }: { dashboard: Dashboard; view: Vie
           </>
         )}
       </div>
+      {details && <JsonPopup title={details.title} value={details.value} onClose={() => setDetails(null)} />}
     </Frame>
   );
 }
 
 function filtered(field: string, filters: string[]): boolean {
   return filters.some((f) => f === field || f.startsWith(`${field}:`));
+}
+
+// What a row's entries share: its slices' values in green, then the other
+// fields with one value in all of them.
+function RowName({
+  slices,
+  common,
+  filters,
+}: {
+  slices: Record<string, unknown>;
+  common: Record<string, unknown>;
+  filters: string[];
+}) {
+  const sliced = Object.entries(slices);
+  const shared = Object.entries(common);
+  if (sliced.length === 0 && shared.length === 0) {
+    return <span className="text-gray-500">all</span>;
+  }
+  return (
+    <div className="space-y-0.5">
+      {sliced.map(([name, value]) => (
+        <div key={name} className="text-green-700">
+          {name}: {value === null ? <i>none</i> : formatValue(value)}
+        </div>
+      ))}
+      {shared.map(([name, value]) => (
+        <div key={name} className={filtered(name, filters) ? "text-blue-700" : "text-gray-700"}>
+          {name}: {formatValue(value)}
+        </div>
+      ))}
+    </div>
+  );
 }
 
 function HeaderButton({ title, onClick, children }: { title: string; onClick: () => void; children: React.ReactNode }) {
@@ -220,16 +291,12 @@ export function Loading() {
 
 // A cell of a summary: the value, the same in all entries or a metric's
 // mean, with the range below when the entries differ.
-function CellValue({ cell, timestamp }: { cell: Cell | null | undefined; timestamp: boolean }) {
-  if (!cell) {
-    return null;
-  }
+function CellValue({ cell, timestamp }: { cell: Cell; timestamp: boolean }) {
   const show = (value: unknown) => (timestamp && typeof value === "string" ? formatTime(value) : formatValue(value));
   const ranged = cell.min !== undefined && cell.max !== undefined && cell.min !== cell.max;
-  const title = cell.sum !== undefined ? `mean ${show(cell.value)}, sum ${show(cell.sum)}, n ${cell.n ?? ""}` : undefined;
   return (
-    <div title={title}>
-      {cell.value !== undefined && <div className="font-medium">{show(cell.value)}</div>}
+    <div className="flex flex-col items-center">
+      {cell.value !== undefined && <div className="text-xs font-medium">{show(cell.value)}</div>}
       {ranged && (
         <div className="text-[10px] whitespace-nowrap text-gray-600">
           [{show(cell.min)}, {show(cell.max)}]
