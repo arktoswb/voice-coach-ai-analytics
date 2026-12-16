@@ -19,7 +19,7 @@ from app.services.metrics.aggregate import (
     summarize,
 )
 from app.services.metrics.conditions import Operator, fill, keep, parse, parse_one
-from app.services.metrics.entry import Category, Entry, categorize
+from app.services.metrics.entry import Category, Entry, categorize, with_details
 from app.services.metrics.logs import LogsParams, create_logs
 from app.services.metrics.table import TableParams, create_table
 from app.services.metrics.timeseries import (
@@ -360,6 +360,19 @@ def test_series_can_end_at_the_last_entry_instead_of_now() -> None:
     assert empty == {"buckets": [], "lines": []}
 
 
+def test_a_filter_does_not_move_the_end_at_the_last_entry() -> None:
+    later = NOW + timedelta(days=5)
+    params = SeriesParams(
+        buckets=Buckets(ORIGIN, DAY, later, 3, 100, end_at_last_entry=True),
+        lines=[Line("Calls", Aggregate.COUNT)],
+        # The create calls end the day before the last entry, a remake call.
+        filters=["agent:in:create"],
+    )
+    answer = create_series(ENTRIES, params, "time", None)
+    assert answer["buckets"][-1] == NOW.replace(hour=0).isoformat()
+    assert answer["lines"][0]["values"] == [0, 1, 1, 0]
+
+
 def test_series_aggregates_numbers_with_gaps() -> None:
     answer = series(
         [
@@ -545,3 +558,14 @@ def test_days_past_max_buckets_start_at_the_oldest_bucket(days: int) -> None:
     answer = create_series(ENTRIES, params, "time", None)
     assert len(answer["buckets"]) == 4
     assert answer["buckets"][-1] == NOW.replace(hour=0).isoformat()
+
+
+def test_detail_fields_move_from_metadata_and_metrics_to_details() -> None:
+    entry = Entry("a", {"agent": "x", "prompt": "hi"}, {"n": 1.0, "cost": 2.0})
+    moved = with_details(entry, ["prompt", "cost", "absent"])
+    assert moved.metadata == {"agent": "x"}
+    assert moved.metrics == {"n": 1.0}
+    assert moved.details == {"prompt": "hi", "cost": 2.0}
+    # The entry given is left as it is; one without them is the same entry.
+    assert entry.details == {}
+    assert with_details(entry, ["absent"]) is entry

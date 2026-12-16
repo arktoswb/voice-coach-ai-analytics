@@ -4,8 +4,9 @@ Buckets are aligned to an origin, so a week bucket always starts on the
 origin's weekday at its time, in UTC. The series runs from the first bucket
 of the range to its end, with every bucket in between, so a chart shows the
 days without entries too. It ends at the bucket of now, or, for data that
-comes later such as Historic Data, at the bucket of the last entry, so the
-buckets not filled yet do not show as zero. days counts back from the end.
+comes later such as Historic Data, at the bucket of the entity's last entry,
+whatever the filters keep, so the buckets not filled yet do not show as zero.
+days counts back from the end.
 
 Each line takes the entries that match its filters and computes, for each
 bucket, one aggregate of them:
@@ -193,9 +194,12 @@ def create_series(
     ]
     end = buckets.now
     if buckets.end_at_last_entry:
-        if not timed:
+        # The last entry of all, not of those the filters keep: a filter can
+        # leave out the last days, where a zero is real.
+        times = [t for e in entries if (t := entry_time(e, time_field)) is not None]
+        if not times:
             return {"buckets": [], "lines": []}
-        end = max(t for t, _ in timed)
+        end = max(times)
     last = buckets.index(end)
     first = buckets.window_start(end)
     if first is None:

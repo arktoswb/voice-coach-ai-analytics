@@ -25,7 +25,13 @@ from app.core.database import read_snapshot
 from app.models import TelemetryEvent
 from app.services.change_feed.entities import table_of
 from app.services.metrics.conditions import fill, parse, parse_slices
-from app.services.metrics.entry import Category, Entry, categorize, field_names
+from app.services.metrics.entry import (
+    Category,
+    Entry,
+    categorize,
+    field_names,
+    with_details,
+)
 from app.services.metrics.loaders import LOADERS, historic
 
 
@@ -139,7 +145,8 @@ class MetricsStore:
         with self._session_factory() as db:
             # A loader runs several queries: all see the same data.
             read_snapshot(db)
-            entries = LOADERS[entity](db, self._config)
+            loaded = LOADERS[entity](db, self._config)
+        entries = [with_details(e, settings.detail_fields) for e in loaded]
         entries.sort(
             key=lambda e: str(e.metadata.get(settings.time_field, "")), reverse=True
         )

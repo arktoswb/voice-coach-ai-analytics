@@ -41,7 +41,6 @@ def load(db: Session, config: AppConfig) -> list[Entry]:
     settings = config.metrics.telemetry_events
     user = config.metrics.user_prefix
     users = {u.entity_id: u for u in db.scalars(select(User))}
-    detail_fields = config.metrics.entities["telemetry_events"].detail_fields
     entries = []
     for event in db.scalars(select(TelemetryEvent)):
         metadata, details = split_details(
@@ -55,8 +54,7 @@ def load(db: Session, config: AppConfig) -> list[Entry]:
                 "session_id": event.session_id,
                 "client_version": event.client_version,
                 "api_version": event.api_version,
-            },
-            detail_fields,
+            }
         )
         metrics: dict[str, float] = {}
         for column, prefix in settings.flatten.items():

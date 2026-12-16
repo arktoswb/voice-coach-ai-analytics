@@ -102,3 +102,28 @@ def test_a_table_answer_is_measured_by_its_rows(config: AppConfig) -> None:
 
     # Each row adds to the size, beside what every table has.
     assert table_size(100) > 20 * table_size(1)
+
+
+def test_the_store_moves_an_entitys_detail_fields_whatever_its_loader(
+    config: AppConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entity = next(iter(LOADERS))
+    settings = config.metrics.entities[entity].model_copy(
+        update={"detail_fields": ["user/name", "data/score"]}
+    )
+    entities = {**config.metrics.entities, entity: settings}
+    metrics = config.metrics.model_copy(update={"entities": entities})
+    config = config.model_copy(update={"metrics": metrics})
+
+    def loader(db: Session, _: AppConfig) -> list[Entry]:
+        # Fields a loader adds last, such as its user's and flattened ones.
+        return [Entry("a", {"user/name": "Anna", "kind": "x"}, {"data/score": 3.0})]
+
+    monkeypatch.setitem(LOADERS, entity, loader)
+    engine = make_engine(config.database.resolved_url)
+    store = MetricsStore(config, make_session_factory(engine))
+    (entry,) = store.dataset(entity).entries
+    assert entry.metadata == {"kind": "x"}
+    assert entry.metrics == {}
+    assert entry.details == {"user/name": "Anna", "data/score": 3.0}
+    engine.dispose()

@@ -15,7 +15,6 @@ def _user_id(value: int | None) -> str | None:
 
 
 def load_feature_requests(db: Session, config: AppConfig) -> list[Entry]:
-    detail_fields = config.metrics.entities["feature_requests"].detail_fields
     names = user_names(db)
     entries = []
     for row in db.scalars(select(FeatureRequest)):
@@ -27,15 +26,13 @@ def load_feature_requests(db: Session, config: AppConfig) -> list[Entry]:
                 "user_id": user_id,
                 f"{config.metrics.user_prefix}/name": names.get(user_id or ""),
                 "message": row.message,
-            },
-            detail_fields,
+            }
         )
         entries.append(Entry(row.entity_id, metadata, {}, details))
     return entries
 
 
 def load_contact_messages(db: Session, config: AppConfig) -> list[Entry]:
-    detail_fields = config.metrics.entities["contact_messages"].detail_fields
     names = user_names(db)
     entries = []
     for row in db.scalars(select(ContactMessage)):
@@ -49,8 +46,7 @@ def load_contact_messages(db: Session, config: AppConfig) -> list[Entry]:
                 "name": row.name,
                 "email": row.email,
                 "message": row.message,
-            },
-            detail_fields,
+            }
         )
         entries.append(Entry(row.entity_id, metadata, {}, details))
     return entries

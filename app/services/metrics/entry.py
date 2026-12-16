@@ -49,6 +49,23 @@ class Entry:
         return answer
 
 
+def with_details(entry: Entry, names: Iterable[str]) -> Entry:
+    """The entry with the named fields, metadata or metrics, moved to its
+    details: shown only when the entry is opened."""
+    moving = [n for n in names if n in entry.metadata or n in entry.metrics]
+    if not moving:
+        return entry
+    details = dict(entry.details)
+    for name in moving:
+        details[name] = entry.metadata.get(name, entry.metrics.get(name))
+    return Entry(
+        entry.name,
+        {k: v for k, v in entry.metadata.items() if k not in moving},
+        {k: v for k, v in entry.metrics.items() if k not in moving},
+        details,
+    )
+
+
 class Category(StrEnum):
     """What kind of values a metadata field holds, across all entries."""
 

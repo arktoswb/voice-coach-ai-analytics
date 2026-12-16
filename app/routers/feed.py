@@ -11,7 +11,10 @@ router = APIRouter()
 class PullResponse(BaseModel):
     started_at: datetime
     finished_at: datetime | None
+    # Changes read from the feed, and of those, the ones that changed the
+    # data; the metrics are recomputed only after a change.
     applied: int
+    changed: int
     rebuilt: bool
     frozen_days: list[date]
     last_sequence: int | None
@@ -28,6 +31,7 @@ def pull(reader: ReaderDep) -> PullResponse:
         started_at=result.started_at,
         finished_at=result.finished_at,
         applied=result.applied,
+        changed=result.changed,
         rebuilt=result.rebuilt,
         frozen_days=result.frozen_days,
         last_sequence=result.last_sequence,

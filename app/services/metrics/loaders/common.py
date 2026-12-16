@@ -30,17 +30,16 @@ def scalars(values: dict[str, Any]) -> dict[str, Value]:
     return {k: v for k, v in values.items() if v is not None}
 
 
-def split_details(
-    fields: dict[str, Any], detail_fields: list[str]
-) -> tuple[dict[str, Value], dict[str, Any]]:
-    """Metadata and details from the fields: the detail fields, and any that
-    hold JSON, go to details; None values are left out."""
+def split_details(fields: dict[str, Any]) -> tuple[dict[str, Value], dict[str, Any]]:
+    """Metadata and details from the fields: those that hold JSON go to
+    details; None values are left out. The entity's detail_fields move to
+    details later, in the store, for every loader alike."""
     metadata: dict[str, Value] = {}
     details: dict[str, Any] = {}
     for name, value in fields.items():
         if value is None:
             continue
-        if name in detail_fields or isinstance(value, dict | list):
+        if isinstance(value, dict | list):
             details[name] = value
         else:
             metadata[name] = value

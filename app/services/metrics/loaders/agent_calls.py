@@ -17,7 +17,6 @@ from app.services.metrics.loaders.common import iso, split_details, user_names
 
 def load(db: Session, config: AppConfig) -> list[Entry]:
     settings = config.metrics.agent_calls
-    detail_fields = config.metrics.entities["agent_calls"].detail_fields
     names = user_names(db)
     entries = []
     for call in db.scalars(select(AgentCall)):
@@ -47,8 +46,7 @@ def load(db: Session, config: AppConfig) -> list[Entry]:
                 "input": call.input,
                 "model_input": call.model_input,
                 "output": call.output,
-            },
-            detail_fields,
+            }
         )
         succeeded = call.status == settings.succeeded_status
         metrics = {

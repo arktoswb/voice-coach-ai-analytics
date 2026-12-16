@@ -28,6 +28,7 @@ from app.models import (
 from app.services.change_feed.apply import apply_change
 from app.services.change_feed.entities import table_of
 from app.services.change_feed.reader import Reader
+from app.services.metrics.store import MetricsStore
 from app.services.source_service.client import Change
 from tests.services.fake_feed import (
     FakeFeed,
@@ -182,6 +183,30 @@ def test_applying_a_change_twice_changes_nothing(app: FastAPI, feed: FakeFeed) -
     assert count(app, Artifact) == 0
     # The first event received is kept.
     assert [e.event for e in events] == ["first"]
+
+
+def test_changes_that_change_nothing_keep_the_metrics_cache(
+    app: FastAPI, feed: FakeFeed
+) -> None:
+    store: MetricsStore = app.state.metrics_store
+    created = NOW - timedelta(days=1)
+    feed.upsert("users", 1, user(created, name="Anna"))
+    feed.event("e1", telemetry("e1", "1", NOW))
+    reader_of(app).pull()
+    kept = store.dataset("users")
+
+    # The same user again, an event already stored, a row never stored.
+    feed.upsert("users", 1, user(created, name="Anna"))
+    feed.event("e1", telemetry("e1", "1", NOW, event="resent"))
+    feed.delete("artifacts", 99)
+    result = reader_of(app).pull()
+    assert (result.applied, result.changed) == (3, 0)
+    assert store.dataset("users") is kept
+
+    feed.upsert("users", 1, user(created, name="Anne"))
+    result = reader_of(app).pull()
+    assert (result.applied, result.changed) == (1, 1)
+    assert store.dataset("users") is not kept
 
 
 def test_a_deleted_users_rows_are_removed(app: FastAPI, feed: FakeFeed) -> None:
