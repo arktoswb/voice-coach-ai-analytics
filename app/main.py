@@ -20,6 +20,7 @@ from app.services.historic import freeze
 from app.services.metrics import store
 from app.services.metrics.store import MetricsStore
 from app.services.source_service.client import SourceService
+from app.services.source_service.demo import demo_transport
 
 
 def create_app(
@@ -61,6 +62,8 @@ def create_app(
     )
     app.state.config = config
     app.state.session_factory = make_session_factory(engine)
+    if source_transport is None and config.change_feed.demo_source.enabled:
+        source_transport = demo_transport(config)
     app.state.source_service = SourceService(config, source_transport)
     app.state.metrics_store = MetricsStore(config, app.state.session_factory)
     app.state.reader = Reader(

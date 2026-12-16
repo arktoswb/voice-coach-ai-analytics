@@ -47,7 +47,7 @@ ignore = ["B008"]
 [tool.mypy]
 python_version = "3.12"
 strict = true
-files = ["app", "migrations", "tests"]
+files = ["app", "migrations", "scripts", "tests"]
 plugins = ["pydantic.mypy"]
 
 [tool.pytest.ini_options]

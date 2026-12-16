@@ -223,7 +223,7 @@ export type DrawnLine = {
 
 export type SeriesMessage =
   | { kind: "view"; filters: string[]; days: number | null; graphs: string[] }
-  | { kind: "line"; graph: string; line: string; buckets: string[]; lines: DrawnLine[] }
+  | { kind: "line"; graph: string; line: string; buckets: string[]; partial: boolean; lines: DrawnLine[] }
   | { kind: "error"; graph: string; line: string; detail: string }
   | { kind: "graph"; graph: string }
   | { kind: "done" };

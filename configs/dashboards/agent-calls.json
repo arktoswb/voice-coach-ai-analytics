@@ -6,10 +6,10 @@
     {
       "id": "performance",
       "title": "Agents performance",
-      "description": "Calls, failures, slow calls, median and p95 latency, and tokens per day, by agent.",
+      "description": "Calls users made, with their failures, slow calls, median and p95 latency, and tokens per day, by agent. A/B variant calls and script runs are left out.",
       "type": "timeseries",
       "entity": "agent_calls",
-      "filters": [],
+      "filters": ["served:in:true", "source:in:service"],
       "days": 90,
       "graphs": [
         {

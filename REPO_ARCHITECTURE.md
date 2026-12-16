@@ -27,7 +27,7 @@ This repo is the analytics service. It has a backend with its own DB and a web d
     - `server.json`. Backend host, port, log format, CORS.
     - `dashboard_server.json`. Host and port of the Next.js dashboard, and how often it reads `GET /feed`.
     - `database.json`. DB URL. A SQLite file in `data/`.
-    - `change_feed.json`. The service this repo reads: its URL and feed paths, the service API version this repo is built against, the version headers, the analytics key header and secret, the error codes that start a rebuild, the refresh interval, whether the timer pulls, the log level of a failed pull, and how many changes or snapshot rows to ask for in one request (`page.limit`).
+    - `change_feed.json`. The service this repo reads: its URL and feed paths, whether the demo source stands in for it (the test data branch only), the service API version this repo is built against, the version headers, the analytics key header and secret, the error codes that start a rebuild, the refresh interval, whether the timer pulls, the log level of a failed pull, and how many changes or snapshot rows to ask for in one request (`page.limit`).
   - `entities.json`. The names here of entities the feed names otherwise. Opt-in: by entity, the payload fields this repo stores, each used by a view; any other field is skipped. Also the entity of the service's users, and what happens to the rows that name a user when the user is deleted: removed, or kept without the user, as the service does.
   - `historic.json`. Historic Data: the date the daily counts start, the fields that may be grouped by (opt-in, never one that identifies a person), and each metric: its entity, time field, kind of count (total, in the day, distinct values in the day) and optional group.
 - `data/`. Local SQLite DB file, in WAL mode so a reader keeps one snapshot without blocking the feed's writes. Gitignored, created on first run.
@@ -52,6 +52,7 @@ This repo is the analytics service. It has a backend with its own DB and a web d
 - `migrations/`. Alembic migrations, starting from one clean initial migration in `versions/`. The app runs them to the latest at startup. Write a new one with `uv run alembic revision --autogenerate -m "..."`, then read and tidy it.
 - `tests/`. Backend unit and API tests (pytest), mirroring `app/`. The service is faked with an `httpx2.MockTransport`; tests never call a real service. `services/fake_feed.py` fakes the service's change feed and snapshot.
 - `scripts/`
+  - `demo_data/`. The test data branch only: `generate.py` simulates the service's users, visits, telemetry, agent calls and feedback as `demo_data.json` describes, applies the changes with the feed's apply code a day at a time, freezing Historic Data after each, into `data/demo.db`. `source_service/demo.py` answers in place of the service there.
   - `user_data_migration/`. Rewrite stored data when the service's entities or telemetry change, matching the service's own migration scripts.
   - `reports/`.
 - `dashboard/`. The Next.js web dashboard (App Router, TypeScript, Tailwind, Recharts). Its own `package.json`, `package-lock.json` and `.nvmrc`. It calls the backend through its `/api/` path, which `next.config.ts` rewrites to `BACKEND_URL`.

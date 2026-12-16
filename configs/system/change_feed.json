@@ -16,6 +16,10 @@
       "snapshot_entity": "/analytics/snapshot/{entity}"
     }
   },
+  "demo_source": {
+    "description": "Demo data, on the test data branch only. enabled: the backend never calls the service: an in-process demo source answers as a service with no new changes, and the analytics data is the test data scripts/demo_data/generate.py writes.",
+    "enabled": true
+  },
   "key_header": "X-Analytics-Key",
   "key_secret": "ANALYTICS_API_KEY",
   "rebuild_error_codes": {

@@ -193,6 +193,7 @@ export function LogsView({ dashboard, view }: { dashboard: Dashboard; view: View
                     timeline={timeline}
                     columns={entryColumns}
                     timeField={timeField}
+                    units={schema?.units ?? {}}
                     entity={view.entity}
                     defaultOpen={index === 0}
                   />
