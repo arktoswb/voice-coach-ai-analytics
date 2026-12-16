@@ -313,6 +313,7 @@
       "filters": [],
       "slices": ["user_id"],
       "columns": [
+        "size/count",
         "name",
         "created_at",
         "theme",
