@@ -91,6 +91,7 @@
         "variant": "The experiment's variant of the call: control, or another.",
         "control_call_id": "A variant call's control call.",
         "run_id": "The experiment run: the control call's id, shared by its variant calls.",
+        "served": "true when the caller got the call's answer: a call outside an experiment, or an experiment's control. false for a variant call, which is only logged.",
         "prompt_variant": "The prompt variant used.",
         "route": "The route the call took.",
         "provider": "The model provider.",

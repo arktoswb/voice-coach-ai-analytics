@@ -1,9 +1,12 @@
 """Agent calls: one entry per call.
 
 run_id ties the calls of one experiment run: a control call and the variant
-calls made on its input share the control call's id. failed is 1 for a call
-that did not succeed and 0 otherwise, so its mean is the failure rate. The
-detail fields of the config, such as the input and the output, are details.
+calls made on its input share the control call's id. served is true for a
+call whose answer the caller got: one outside an experiment, or its control.
+Variant calls are only logged, so views of what users got filter on it.
+failed is 1 for a call that did not succeed and 0 otherwise, so its mean is
+the failure rate. The detail fields of the config, such as the input and the
+output, are details.
 """
 
 from sqlalchemy import select
@@ -34,6 +37,7 @@ def load(db: Session, config: AppConfig) -> list[Entry]:
                 "run_id": (str(control) if control is not None else id)
                 if call.experiment is not None
                 else None,
+                "served": control is None,
                 "prompt_variant": call.prompt_variant,
                 "route": call.route,
                 "provider": call.provider,

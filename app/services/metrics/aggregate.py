@@ -2,11 +2,14 @@
 
 A group's summary has, for each metadata field present in all its entries,
 the value when it is the same in all, and the range (min, max, n) of a time or
-a number that differs. For each metric: the mean as value, with min, max, sum
-and n. Plus size/count, the number of entries, and size/distinct, the number
-of distinct values of the entity's distinct field, such as its users.
+a number that differs. For each metric: the mean as value, with min, max, sum,
+n, and the median and p95, which a few outliers such as timeouts do not move
+as they move the mean. Plus size/count, the number of entries, and
+size/distinct, the number of distinct values of the entity's distinct field,
+such as its users.
 """
 
+from bisect import bisect_left
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -17,8 +20,19 @@ from app.services.metrics.entry import Category, Entry, Value, categorize, text
 
 # A field's parts a table may show as columns of their own, by the name a
 # column gives after the field, such as latency_ms/max: a metric's mean, min,
-# max, sum and number of values; a time's earliest, latest and number.
-SUBMETRICS = {"mean": "value", "min": "min", "max": "max", "sum": "sum", "n": "n"}
+# max, sum, number of values and percentiles; a time's earliest, latest and
+# number.
+SUBMETRICS = {
+    "mean": "value",
+    "min": "min",
+    "max": "max",
+    "sum": "sum",
+    "n": "n",
+    "median": "median",
+    "p95": "p95",
+}
+# The percentiles every metric's summary has, by name.
+PERCENTILES = {"median": 50, "p95": 95}
 
 SIZE_COUNT = "size/count"
 SIZE_DISTINCT = "size/distinct"
@@ -29,7 +43,7 @@ class Summary:
     # By field: {"value": ...} when the same in all entries, and min, max and
     # n for a time or a number.
     metadata: dict[str, dict[str, Any]]
-    # By field: value (the mean), min, max, sum and n.
+    # By field: value (the mean), min, max, sum, n and PERCENTILES.
     metrics: dict[str, dict[str, float]]
 
     def cell(self, name: str) -> dict[str, Any] | None:
@@ -104,6 +118,29 @@ def _metadata(
     return summary
 
 
+def percentile(numbers: list[float], which: float, zeros: int = 0) -> float:
+    """The percentile of the numbers and as many more zeros, which together
+    must not be empty, interpolated between the two nearest ranks: 0 is the
+    least, 100 the greatest. The zeros are counted, not listed, so a sparse
+    metric of many entries costs only its values."""
+    ordered = sorted(numbers)
+    below = bisect_left(ordered, 0.0)
+
+    def at(index: int) -> float:
+        # In order: the negative numbers, the zeros, then the rest.
+        if index < below:
+            return ordered[index]
+        if index < below + zeros:
+            return 0.0
+        return ordered[index - zeros]
+
+    size = len(ordered) + zeros
+    rank = (size - 1) * which / 100
+    low = int(rank)
+    high = min(low + 1, size - 1)
+    return at(low) + (at(high) - at(low)) * (rank - low)
+
+
 def _metrics(
     entries: Sequence[Entry], absent: AbsentMetrics, precision: int
 ) -> dict[str, dict[str, float]]:
@@ -116,15 +153,16 @@ def _metrics(
     summary: dict[str, dict[str, float]] = {}
     for name in sorted(found):
         values = found[name]
-        n = len(values)
         low, high = min(values), max(values)
-        if n < len(entries):
+        zeros = 0
+        if len(values) < len(entries):
             if absent is AbsentMetrics.ALL_OR_NOTHING:
                 continue
             if absent is AbsentMetrics.NULLIFY:
                 # The entries without it count as 0.
-                n = len(entries)
+                zeros = len(entries) - len(values)
                 low, high = min(low, 0.0), max(high, 0.0)
+        n = len(values) + zeros
         total = sum(values)
         summary[name] = {
             "value": round(total / n, precision),
@@ -133,6 +171,9 @@ def _metrics(
             "sum": round(total, precision),
             "n": n,
         }
+        for part, which in PERCENTILES.items():
+            found_at = percentile(values, which, zeros)
+            summary[name][part] = round(found_at, precision)
     return summary
 
 

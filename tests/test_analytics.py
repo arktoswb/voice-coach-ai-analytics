@@ -230,6 +230,18 @@ def test_an_experiment_run_groups_its_control_and_variant_calls(
     assert failed == {"control": 0, "fast": 1}
 
 
+def test_only_calls_outside_an_experiment_and_controls_are_served(
+    client: TestClient,
+) -> None:
+    logs = post(client, "/analytics/agent_calls/logs", {})
+    served = {e["name"]: e["metadata"]["served"] for e in logs["entries"]}
+    assert served == {"1": True, "2": True, "3": False}
+    table = post(
+        client, "/analytics/agent_calls/table", {"filters": ["served:in:true"]}
+    )
+    assert table["rows"][0]["cells"][SIZE_COUNT]["value"] == 2
+
+
 def test_every_entry_the_logs_list_opens_by_its_name(
     client: TestClient, analytics_config: AppConfig
 ) -> None:

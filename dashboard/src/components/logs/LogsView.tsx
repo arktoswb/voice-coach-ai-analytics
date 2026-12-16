@@ -193,6 +193,7 @@ export function LogsView({ dashboard, view }: { dashboard: Dashboard; view: View
                     timeline={timeline}
                     columns={entryColumns}
                     timeField={timeField}
+                    units={schema?.units ?? {}}
                     entity={view.entity}
                     defaultOpen={index === 0}
                   />
@@ -374,7 +375,7 @@ function ViewButton({ label, onClick }: { label: string; onClick: () => void }) 
 
 // A group's summary, as the source shows it: its metadata, the values its
 // entries share and the ranges of times and numbers, and its metrics, each
-// with mean, min, max, sum and n.
+// with mean, min, max, sum, n, median and p95.
 export function SummaryButtons({ summary }: { summary: Group["summary"] }) {
   const [shown, setShown] = useState<"metadata" | "metrics" | null>(null);
   return (
