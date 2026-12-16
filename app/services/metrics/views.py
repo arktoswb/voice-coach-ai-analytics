@@ -18,7 +18,7 @@ from app.core.config import (
 )
 from app.services.metrics.aggregate import slice_options
 from app.services.metrics.conditions import fill, keep, parse
-from app.services.metrics.logs import LogsParams, create_logs
+from app.services.metrics.logs import LogsParams, create_logs, create_logs_csv
 from app.services.metrics.store import Dataset, MetricsStore
 from app.services.metrics.table import Table, TableParams, create_table
 from app.services.metrics.timeseries import Buckets, Line, SeriesParams, create_series
@@ -55,6 +55,14 @@ def logs(
         )
 
     return store.answer("logs", entity, asdict(params), compute)
+
+
+def logs_csv(store: MetricsStore, entity: str, filters: list[str]) -> str:
+    """Every entry the filters keep, as CSV. Not kept: a download is rare,
+    and its answer as big as the entity. ValueError when a filter is not a
+    valid condition."""
+    data = store.dataset(entity)
+    return create_logs_csv(data.entries, filters, data.settings.time_field)
 
 
 def slices(

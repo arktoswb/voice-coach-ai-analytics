@@ -1,17 +1,20 @@
 "use client";
 
-import { ChevronDown, ChevronUp, Eye, Loader2 } from "lucide-react";
+import { ChevronDown, ChevronUp, Download, Eye, Loader2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
+  downloadPost,
   getJson,
   postJson,
+  type Conversation,
   type Dashboard,
   type EntitySchema,
   type LogEntry,
   type LogsResponse,
   type LogsView as View,
 } from "@/lib/api";
+import { messageHistory, systemPrompt } from "@/lib/conversation";
 import { formatValue } from "@/lib/format";
 import { useBackend } from "@/lib/useBackend";
 import { useFeed } from "@/lib/useFeed";
@@ -23,7 +26,7 @@ import { Frame } from "../Frame";
 import { Chips, FilterHelp, Section, SliceHelp, TimeFilters } from "../Panel";
 import { ResetButton } from "../ResetButton";
 import { Loading } from "../table/TableView";
-import { JsonPopup } from "./JsonPopup";
+import { JsonPopup, TextPopup } from "./JsonPopup";
 import { SessionTimeline } from "./SessionTimeline";
 
 type Group = NonNullable<LogsResponse["entry_groups"]>[number];
@@ -45,6 +48,8 @@ export function LogsView({ dashboard, view }: { dashboard: Dashboard; view: View
   // is cancelled, so it cannot land on the new results.
   const [more, setMore] = useState<LogsResponse[]>([]);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+  const conversation = schema?.conversation ?? null;
   const [moreError, setMoreError] = useState<string | null>(null);
   const moreRequest = useRef<AbortController | null>(null);
   useEffect(() => {
@@ -63,6 +68,10 @@ export function LogsView({ dashboard, view }: { dashboard: Dashboard; view: View
   const total = data ? (state.groups.length ? (data.total_groups ?? 0) : data.total_entries) : 0;
   const shown = state.groups.length ? groups.length : entries.length;
   const timeline = view.timeline && state.groups.length > 0 ? view.timeline : null;
+  // In a group, its entries share the group's fields, which the group shows:
+  // their lines leave them out. A group by a condition, whose entries'
+  // values may differ, is no column name and stays.
+  const entryColumns = state.columns.filter((c) => !state.groups.includes(c));
   const timeField = schema?.time_field ?? "";
 
   const loadMore = async () => {
@@ -152,12 +161,29 @@ export function LogsView({ dashboard, view }: { dashboard: Dashboard; view: View
         {!data && loading && <Loading />}
         {data && (
           <div className={loading ? "opacity-60 transition-opacity" : "transition-opacity"}>
-            <p className="mb-2 flex items-center gap-2 text-xs text-gray-600">
-              {state.groups.length
-                ? `${total} groups of ${data.total_entries} entries, the newest first`
-                : `${data.total_entries} entries, the newest first`}
-              {loading && <Loader2 size={12} className="animate-spin" />}
-            </p>
+            <div className="mb-2 flex items-center justify-between gap-2 text-xs text-gray-600">
+              <span className="flex items-center gap-2">
+                {state.groups.length
+                  ? `${total} groups of ${data.total_entries} entries, the newest first`
+                  : `${data.total_entries} entries, the newest first`}
+                {loading && <Loader2 size={12} className="animate-spin" />}
+              </span>
+              {data.total_entries > 0 && (
+                <button
+                  onClick={() =>
+                    void downloadPost(`${path}/csv`, { filters: body.filters }, `${view.id}.csv`).catch((failure: unknown) =>
+                      setDownloadError(failure instanceof Error ? failure.message : String(failure)),
+                    )
+                  }
+                  title="Every entry the filters keep, with all its fields, as CSV"
+                  className="inline-flex items-center gap-1 rounded bg-green-50 px-2.5 py-1.5 text-gray-700 transition-colors hover:bg-green-200"
+                >
+                  <Download size={12} />
+                  Download logs
+                </button>
+              )}
+            </div>
+            {downloadError && <p className="mb-2 text-xs text-red-600">Download failed: {downloadError}</p>}
             {total === 0 && <p className="py-4 text-center text-gray-600">No entries match.</p>}
             {timeline
               ? groups.map((group, index) => (
@@ -165,7 +191,7 @@ export function LogsView({ dashboard, view }: { dashboard: Dashboard; view: View
                     key={JSON.stringify(group.key)}
                     group={group}
                     timeline={timeline}
-                    columns={state.columns}
+                    columns={entryColumns}
                     timeField={timeField}
                     entity={view.entity}
                     defaultOpen={index === 0}
@@ -173,10 +199,10 @@ export function LogsView({ dashboard, view }: { dashboard: Dashboard; view: View
                 ))
               : state.groups.length
                 ? groups.map((group) => (
-                    <GroupCard key={JSON.stringify(group.key)} group={group} columns={state.columns} timeField={timeField} entity={view.entity} />
+                    <GroupCard key={JSON.stringify(group.key)} group={group} columns={entryColumns} timeField={timeField} entity={view.entity} conversation={conversation} />
                   ))
                 : entries.map((entry) => (
-                    <EntryCard key={entry.name} entry={entry} columns={state.columns} timeField={timeField} entity={view.entity} />
+                    <EntryCard key={entry.name} entry={entry} columns={state.columns} timeField={timeField} entity={view.entity} conversation={conversation} />
                   ))}
             {shown < total && (
               <button
@@ -195,9 +221,20 @@ export function LogsView({ dashboard, view }: { dashboard: Dashboard; view: View
   );
 }
 
-function GroupCard({ group, columns, timeField, entity }: { group: Group; columns: string[]; timeField: string; entity: string }) {
+function GroupCard({
+  group,
+  columns,
+  timeField,
+  entity,
+  conversation,
+}: {
+  group: Group;
+  columns: string[];
+  timeField: string;
+  entity: string;
+  conversation: Conversation | null;
+}) {
   const [open, setOpen] = useState(true);
-  const [json, setJson] = useState(false);
   return (
     <div className="mb-3 rounded-lg border border-gray-300 bg-gray-100 p-3">
       <div className="flex items-start justify-between gap-2">
@@ -215,19 +252,15 @@ function GroupCard({ group, columns, timeField, entity }: { group: Group; column
             </div>
           </div>
         </button>
-        <button onClick={() => setJson(true)} className="flex items-center gap-1 text-xs text-blue-600 hover:text-blue-800">
-          <Eye size={12} />
-          Summary JSON
-        </button>
+        <SummaryButtons summary={group.summary} />
       </div>
       {open && (
         <div className="mt-2 ml-4">
           {group.entries.map((entry) => (
-            <EntryCard key={entry.name} entry={entry} columns={columns} timeField={timeField} entity={entity} />
+            <EntryCard key={entry.name} entry={entry} columns={columns} timeField={timeField} entity={entity} conversation={conversation} />
           ))}
         </div>
       )}
-      {json && <JsonPopup title="Group summary" value={group.summary} onClose={() => setJson(false)} />}
     </div>
   );
 }
@@ -244,7 +277,19 @@ function range(cell: { value?: unknown; min?: unknown; max?: unknown } | undefin
 
 // One entry: its time and columns on one line, all its fields when opened,
 // and its details, read from the backend the first time it is opened.
-export function EntryCard({ entry, columns, timeField, entity }: { entry: LogEntry; columns: string[]; timeField: string; entity: string }) {
+export function EntryCard({
+  entry,
+  columns,
+  timeField,
+  entity,
+  conversation,
+}: {
+  entry: LogEntry;
+  columns: string[];
+  timeField: string;
+  entity: string;
+  conversation: Conversation | null;
+}) {
   const [open, setOpen] = useState(false);
   // The entry with its details, and the entry it was read for: a refresh
   // brings a new entry, whose details are read again.
@@ -252,6 +297,9 @@ export function EntryCard({ entry, columns, timeField, entity }: { entry: LogEnt
   const [detailsError, setDetailsError] = useState<string | null>(null);
   const [json, setJson] = useState(false);
   const current = full?.for === entry ? full.entry : null;
+  const [text, setText] = useState<{ title: string; text: string } | null>(null);
+  const history = messageHistory(conversation, current?.details);
+  const system = systemPrompt(conversation, current?.details);
 
   useEffect(() => {
     if (!open || current) {
@@ -297,11 +345,10 @@ export function EntryCard({ entry, columns, timeField, entity }: { entry: LogEnt
       </button>
       {open && (
         <div className="mt-3 space-y-3">
-          <div className="flex justify-end">
-            <button onClick={() => setJson(true)} className="flex items-center gap-1 text-xs text-blue-600 hover:text-blue-800">
-              <Eye size={12} />
-              View JSON
-            </button>
+          <div className="flex flex-wrap justify-end gap-3">
+            {history && <ViewButton label="View Message History" onClick={() => setText({ title: "Message History", text: history })} />}
+            {system && <ViewButton label="View System Prompt" onClick={() => setText({ title: "System Prompt", text: system })} />}
+            <ViewButton label="View JSON" onClick={() => setJson(true)} />
           </div>
           <Fields title="Metadata" values={shown.metadata} />
           <Fields title="Metrics" values={shown.metrics} />
@@ -310,7 +357,37 @@ export function EntryCard({ entry, columns, timeField, entity }: { entry: LogEnt
           {current?.details && Object.keys(current.details).length > 0 && <Details values={current.details} />}
         </div>
       )}
-      {json && <JsonPopup title={entry.name} value={shown} onClose={() => setJson(false)} />}
+      {json && <JsonPopup title={entry.name} value={current ?? shown} onClose={() => setJson(false)} />}
+      {text && <TextPopup title={text.title} text={text.text} onClose={() => setText(null)} />}
+    </div>
+  );
+}
+
+function ViewButton({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button onClick={onClick} className="flex items-center gap-1 text-xs text-blue-600 hover:text-blue-800">
+      <Eye size={12} />
+      {label}
+    </button>
+  );
+}
+
+// A group's summary, as the source shows it: its metadata, the values its
+// entries share and the ranges of times and numbers, and its metrics, each
+// with mean, min, max, sum and n.
+export function SummaryButtons({ summary }: { summary: Group["summary"] }) {
+  const [shown, setShown] = useState<"metadata" | "metrics" | null>(null);
+  return (
+    <div className="flex shrink-0 flex-col items-end gap-1">
+      <ViewButton label="Aggregated Metadata JSON" onClick={() => setShown("metadata")} />
+      <ViewButton label="Aggregated Metrics JSON" onClick={() => setShown("metrics")} />
+      {shown && (
+        <JsonPopup
+          title={shown === "metadata" ? "Aggregated Metadata" : "Aggregated Metrics"}
+          value={summary[shown]}
+          onClose={() => setShown(null)}
+        />
+      )}
     </div>
   );
 }

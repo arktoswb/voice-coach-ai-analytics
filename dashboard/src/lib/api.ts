@@ -132,16 +132,28 @@ export type PullResponse = {
   changed: number;
 };
 
+// Where an entity's entries hold a conversation: paths of a detail field,
+// then keys into its value.
+export type Conversation = {
+  system: string | null;
+  messages: { role: string; path: string }[];
+};
+
 // GET /analytics/<entity>/schema
 export type EntitySchema = {
   entity: string;
   time_field: string;
   distinct_field: string | null;
   detail_fields: string[];
+  conversation: Conversation | null;
   fields: {
     metadata: { field: string; category: string }[];
     metrics: string[];
   };
+  // By field: what it holds. Fields without a description are left out.
+  descriptions: Record<string, string>;
+  // By number field: its unit, such as ms, where it has one.
+  units: Record<string, string>;
 };
 
 export type SliceOption = {
@@ -169,9 +181,11 @@ export type Summary = {
 
 export type TableResponse = {
   columns: { field: string; unit: "timestamp" | "number" | "string" }[];
-  // key: the row's slices' values. common: the fields worth slicing by with
-  // one value in all the row's entries, other than its slices.
+  // key: the row's slices' values. common: the fields with one value in all
+  // the row's entries, other than its slices and the table's common fields.
   rows: { key: Record<string, unknown>; common: Record<string, unknown>; cells: Record<string, Cell | null> }[];
+  // The fields with one value in every entry, shown once, not in each row.
+  common: Record<string, unknown>;
   filters: string[];
   slices: string[];
   slice_options: SliceOption[];

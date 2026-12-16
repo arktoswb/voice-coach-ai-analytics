@@ -1,5 +1,5 @@
 {
-  "description": "The metrics behind the dashboard views. Each entity here has a loader in app/services/metrics/loaders/ that turns the analytics DB's rows into entries: metadata to filter, slice and group by, metrics to aggregate, and details shown only when one entry is opened. Built for small data: every request works on all of an entity's entries in memory, so views slow down once an entity holds thousands of entries. By entity: time_field places an entry in time, distinct_field is the field whose distinct values are counted, such as users, detail_fields are shown only when an entry is opened, and series_end is where its time series end: now, where an empty bucket is a true zero, or last_entry, for data that comes later, such as Historic Data whose days are frozen only once over. round_precision: decimals kept in aggregated numbers. user_prefix: the prefix of the fields that describe an entry's user while the user exists, such as user/name.",
+  "description": "The metrics behind the dashboard views. Each entity here has a loader in app/services/metrics/loaders/ that turns the analytics DB's rows into entries: metadata to filter, slice and group by, metrics to aggregate, and details shown only when one entry is opened. Built for small data: every request works on all of an entity's entries in memory, so views slow down once an entity holds thousands of entries. By entity: time_field places an entry in time, distinct_field is the field whose distinct values are counted, such as users, detail_fields are shown only when an entry is opened, and series_end is where its time series end: now, where an empty bucket is a true zero, or last_entry, for data that comes later, such as Historic Data whose days are frozen only once over. round_precision: decimals kept in aggregated numbers. user_prefix: the prefix of the fields that describe an entry's user while the user exists, such as user/name. fields: by entity, the description of each field, shown in the dashboard's column selection; a key ending in / describes every field that starts with it, such as data/ for an event's own fields, unless the field has its own. summary_fields: the fields every summary of entries has, such as a table row's. units: by entity, the unit of each number field that has one: ms for milliseconds, which graphs show in seconds. conversation: by entity, where its entries hold what was said, as paths of a field then the keys into its value: the system prompt and the messages in order, which logs show as a system prompt and a message history. Agents are single-turn: the user message, then the model's answer.",
   "round_precision": 2,
   "user_prefix": "user",
   "cache": {
@@ -25,42 +25,146 @@
       "time_field": "created_at",
       "distinct_field": "user_id",
       "series_end": "now",
-      "detail_fields": []
+      "detail_fields": [],
+      "fields": {
+        "user_id": "The user's id in the service.",
+        "name": "The name the user typed to sign up.",
+        "created_at": "When the user signed up.",
+        "theme": "The user's color theme now.",
+        "voice_id": "The coach voice the user chose, now.",
+        "last_active_at": "The time of the user's latest telemetry event.",
+        "artifacts": "The user's artifacts now, deleted ones not counted.",
+        "coach_sessions": "Coach sessions in the user's Session Log.",
+        "coach_minutes": "Minutes of coach sessions in the user's Session Log.",
+        "telemetry_events": "The user's telemetry events, client and server.",
+        "active_days": "Days, in UTC, with at least one telemetry event of the user.",
+        "agent_calls": "Agent calls made for the user.",
+        "lifespan_days": "Days from signup to the user's latest telemetry event: how long they stayed.",
+        "lifespan_hours": "Hours from signup to the user's latest telemetry event: how long they stayed."
+      }
     },
     "telemetry_events": {
       "description": "One entry per telemetry event, with its client system, states and event data flattened into fields, and its user's settings and how long after the user's signup it came, in days and hours.",
       "time_field": "time_server",
       "distinct_field": "user_id",
       "series_end": "now",
-      "detail_fields": []
+      "detail_fields": [],
+      "fields": {
+        "event_id": "The event's id, made by its emitter.",
+        "event": "The event's name.",
+        "emitter": "Who emitted the event: server, or the client, such as website.",
+        "time_server": "When the service emitted or received the event, in UTC.",
+        "time_user": "The user's local time of the event, from their device.",
+        "user_id": "The logged-in user, none before login.",
+        "session_id": "The telemetry session: one visit of a client, not a login.",
+        "client_version": "The client's own version.",
+        "api_version": "The service API version the client was built against.",
+        "client/": "The client and the system it runs on, from client_system.",
+        "before/": "The screen the user was on when the event happened, and its state, from state_before.",
+        "after/": "The screen the event led to, and its state, from state_after.",
+        "data/": "The event's own field, from event_data.",
+        "user/name": "The user's name, while the user exists.",
+        "user/theme": "The user's color theme now, while the user exists.",
+        "user/voice_id": "The user's coach voice now, while the user exists.",
+        "user/days_since_signup": "Days from the user's signup to the event.",
+        "user/hours_since_signup": "Hours from the user's signup to the event."
+      },
+      "units": {
+        "data/duration_ms": "ms"
+      }
     },
     "agent_calls": {
       "description": "One entry per agent call. Its input, model input and output are details. run_id ties an experiment's control call to its variant calls.",
       "time_field": "created_at",
       "distinct_field": "user_id",
       "series_end": "now",
-      "detail_fields": ["input", "model_input", "output"]
+      "detail_fields": [
+        "input",
+        "model_input",
+        "output"
+      ],
+      "fields": {
+        "call_id": "The agent call's id.",
+        "created_at": "When the call was made.",
+        "agent": "The agent called, such as create or remake.",
+        "experiment": "The A/B experiment the call belongs to, if any.",
+        "variant": "The experiment's variant of the call: control, or another.",
+        "control_call_id": "A variant call's control call.",
+        "run_id": "The experiment run: the control call's id, shared by its variant calls.",
+        "prompt_variant": "The prompt variant used.",
+        "route": "The route the call took.",
+        "provider": "The model provider.",
+        "model": "The model called.",
+        "status": "How the call ended.",
+        "source": "What made the call.",
+        "user_id": "The user the call was made for.",
+        "user/name": "The user's name, while the user exists.",
+        "error": "Why the call failed, if it did.",
+        "latency_ms": "How long the call took, in milliseconds, retries included.",
+        "failed": "1 for a call that did not succeed, else 0: its mean is the failure rate.",
+        "tokens_input": "Input tokens: the prompt with its context.",
+        "tokens_output": "Output tokens.",
+        "tokens_total": "Input and output tokens."
+      },
+      "units": {
+        "latency_ms": "ms"
+      },
+      "conversation": {
+        "system": "model_input/system",
+        "messages": [
+          {
+            "role": "user",
+            "path": "model_input/user"
+          },
+          {
+            "role": "assistant",
+            "path": "output"
+          }
+        ]
+      }
     },
     "feature_requests": {
       "description": "One entry per feature request, with its user's name while the user exists.",
       "time_field": "created_at",
       "distinct_field": "user_id",
       "series_end": "now",
-      "detail_fields": []
+      "detail_fields": [],
+      "fields": {
+        "request_id": "The feature request's id.",
+        "created_at": "When the request was sent.",
+        "user_id": "The user who sent it.",
+        "user/name": "The user's name, while the user exists.",
+        "message": "What the user wrote."
+      }
     },
     "contact_messages": {
       "description": "One entry per contact message, with its user's name while the user exists.",
       "time_field": "created_at",
       "distinct_field": "user_id",
       "series_end": "now",
-      "detail_fields": []
+      "detail_fields": [],
+      "fields": {
+        "message_id": "The contact message's id.",
+        "created_at": "When the message was sent.",
+        "user_id": "The user who sent it, if logged in.",
+        "user/name": "The user's name, while the user exists.",
+        "name": "The name the sender gave.",
+        "email": "The email the sender gave.",
+        "message": "What the sender wrote."
+      }
     },
     "historic": {
       "description": "Historic Data: one entry per frozen day, metric of configs/historic.json and group, with its count. A grouped metric's group is in the field its group_by names, such as agent.",
       "time_field": "day",
       "distinct_field": null,
       "series_end": "last_entry",
-      "detail_fields": []
+      "detail_fields": [],
+      "fields": {
+        "day": "The frozen day, in UTC.",
+        "metric": "The Historic Data metric, from configs/historic.json.",
+        "metric_description": "What the metric counts.",
+        "count": "The metric's count that day, in its group if it has one."
+      }
     }
   },
   "telemetry_events": {
@@ -75,5 +179,9 @@
   "agent_calls": {
     "description": "succeeded_status: the status of a call that succeeded. Each entry has the metric failed, 1 for any other status and 0 for this one, so its mean is the failure rate.",
     "succeeded_status": "succeeded"
+  },
+  "summary_fields": {
+    "size/count": "The number of entries.",
+    "size/distinct": "The number of distinct values of the entity's distinct field, such as users."
   }
 }

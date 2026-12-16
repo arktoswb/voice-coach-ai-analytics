@@ -2,6 +2,8 @@
 entity's table, CSV, schema, logs, entry and time series, every configured
 view, and the store that keeps answers until the next ingest."""
 
+import csv
+import io
 import json
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
@@ -244,8 +246,9 @@ def _parameter_line(
     config: AppConfig,
 ) -> tuple[str, str, SeriesGraph, SeriesLine, str]:
     """A share line using one of its parameters: the dashboard and view ids,
-    the graph, the line and the parameter. The line has no min_denominator,
-    and so in the graph, since the test data has few entries a day."""
+    the graph, the line and the parameter. The line has no min_denominator
+    and no filters, and so in the graph: the test data has few entries a day,
+    and its own values, such as agents, not the config's."""
     dashboard, view, graph, line, name = next(
         (d.id, v.id, g, line, name)
         for d in config.dashboards.dashboards
@@ -257,7 +260,7 @@ def _parameter_line(
         for text in line.match
         for name in parameters_in(text)
     )
-    line = line.model_copy(update={"min_denominator": None})
+    line = line.model_copy(update={"min_denominator": None, "filters": []})
     lines = [line if found.label == line.label else found for found in graph.lines]
     return dashboard, view, graph.model_copy(update={"lines": lines}), line, name
 
@@ -679,3 +682,56 @@ def test_a_stream_keeps_no_answer_once_a_pull_replaced_its_data(
     # Its later lines, from the data before the pull, are not kept for the
     # requests after it.
     assert store.answers_size() == 0
+
+
+def test_schema_describes_the_fields_the_config_describes(
+    client: TestClient, analytics_config: AppConfig
+) -> None:
+    entity = "telemetry_events"
+    settings = analytics_config.metrics.entities[entity]
+    answer = client.get(f"/analytics/{entity}/schema").json()
+    names = [f["field"] for f in answer["fields"]["metadata"]] + answer["fields"][
+        "metrics"
+    ]
+    descriptions = answer["descriptions"]
+    for name in names:
+        assert descriptions.get(name) == settings.describe(name), name
+    # A field described only by its prefix, such as one of an event's own.
+    assert any(name not in settings.fields and name in descriptions for name in names)
+    for name, text in analytics_config.metrics.summary_fields.items():
+        assert descriptions[name] == text
+
+
+def test_logs_csv_has_every_entry_with_all_its_fields(
+    client: TestClient, analytics_config: AppConfig, feed: FakeFeed
+) -> None:
+    call = {**agent_call(1, NOW), "error": "=HYPERLINK(1)"}
+    feed.upsert("agent_calls", 9, call)
+    assert client.post("/feed/pull").json()["error"] is None
+    response = client.post("/analytics/agent_calls/logs/csv", json={"filters": []})
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/csv")
+    rows = list(csv.DictReader(io.StringIO(response.text)))
+    every = post(client, "/analytics/agent_calls/logs", {"limit": 500})
+    # Every entry, newest first, as the logs list them.
+    assert [r["name"] for r in rows] == [e["name"] for e in every["entries"]]
+    nine = next(r for r in rows if r["name"] == "9")
+    # Details come too, an object as JSON; a formula a user could write is
+    # escaped.
+    assert json.loads(nine["input"]) == call["input"]
+    assert nine["error"] == "'=HYPERLINK(1)"
+    only = client.post(
+        "/analytics/agent_calls/logs/csv", json={"filters": ["call_id:in:9"]}
+    )
+    assert [r["name"] for r in csv.DictReader(io.StringIO(only.text))] == ["9"]
+    wrong = client.post("/analytics/agent_calls/logs/csv", json={"filters": ["x:no"]})
+    assert wrong.status_code == 400
+
+
+def test_schema_says_where_an_entity_holds_a_conversation(
+    client: TestClient, analytics_config: AppConfig
+) -> None:
+    for entity, settings in analytics_config.metrics.entities.items():
+        found = client.get(f"/analytics/{entity}/schema").json()["conversation"]
+        expected = settings.conversation
+        assert found == (None if expected is None else expected.model_dump())

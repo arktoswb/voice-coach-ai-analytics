@@ -4,36 +4,59 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import { useState } from "react";
 
 // The fields a table can show, as a tree by the parts of their names, such
-// as metrics, then data, then duration_ms. A node is checked when all its
-// fields are columns, half checked when some are. Checking a node adds its
-// fields as columns, in the tree's order, after those already shown;
-// unchecking removes them.
+// as metrics, then data, then duration_ms, each with its description. A
+// field may also offer its parts as columns of their own, such as a
+// metric's min or sum, under it. A node is checked when all its columns are
+// shown, half checked when some are. Checking a node adds its columns, in
+// the tree's order, after those already shown; unchecking removes them. A
+// folder's columns are its fields, not their parts: checking metrics does
+// not add every metric's min, max and sum.
 
-type Node = { name: string; path: string; children: Node[]; fields: string[] };
+export type TreeField = {
+  field: string;
+  description?: string;
+  // Columns for parts of the field, such as latency_ms/max.
+  parts?: { field: string; name: string; description: string }[];
+};
 
-function build(groups: { name: string; fields: string[] }[]): Node {
-  const root: Node = { name: "", path: "", children: [], fields: [] };
-  for (const group of groups) {
+type Node = {
+  name: string;
+  path: string;
+  description?: string;
+  children: Node[];
+  // The columns this node checks.
+  fields: string[];
+};
+
+function build(groups: { name: string; fields: TreeField[] }[]): Node[] {
+  return groups.map((group) => {
     const top: Node = { name: group.name, path: group.name, children: [], fields: [] };
-    root.children.push(top);
-    for (const field of group.fields) {
+    for (const item of group.fields) {
       let node = top;
-      node.fields.push(field);
-      const parts = field.split("/");
+      node.fields.push(item.field);
+      const parts = item.field.split("/");
       parts.forEach((part, index) => {
-        const path = `${node.path}/${part}`;
+        const last = index === parts.length - 1;
+        const path = `${node.path}/${part}${last ? "" : "/"}`;
         let child = node.children.find((c) => c.path === path);
         if (!child) {
-          child = { name: index === parts.length - 1 ? part : `${part}/`, path, children: [], fields: [] };
+          child = { name: last ? part : `${part}/`, path, children: [], fields: [] };
           node.children.push(child);
         }
-        child.fields.push(field);
+        child.fields.push(item.field);
         node = child;
       });
+      node.description = item.description;
+      node.children = (item.parts ?? []).map((part) => ({
+        name: part.name,
+        path: `${node.path}#${part.name}`,
+        description: part.description,
+        children: [],
+        fields: [part.field],
+      }));
     }
-    root.fields.push(...top.fields);
-  }
-  return root;
+    return top;
+  });
 }
 
 export function ColumnTree({
@@ -42,12 +65,11 @@ export function ColumnTree({
   onChange,
 }: {
   // The fields by kind, such as metadata and metrics.
-  groups: { name: string; fields: string[] }[];
+  groups: { name: string; fields: TreeField[] }[];
   // The columns shown, in order.
   columns: string[];
   onChange: (columns: string[]) => void;
 }) {
-  const root = build(groups);
   const toggle = (node: Node) => {
     const all = node.fields.every((f) => columns.includes(f));
     onChange(
@@ -58,7 +80,7 @@ export function ColumnTree({
   };
   return (
     <div>
-      {root.children.map((node) => (
+      {build(groups).map((node) => (
         <TreeNode key={node.path} node={node} level={0} columns={columns} onToggle={toggle} />
       ))}
     </div>
@@ -79,12 +101,17 @@ function TreeNode({
   const [open, setOpen] = useState(level === 0);
   const shown = node.fields.filter((f) => columns.includes(f)).length;
   const state = shown === 0 ? "none" : shown === node.fields.length ? "all" : "partial";
+  const folder = node.fields.length > 1 || (node.children.length > 0 && node.name.endsWith("/")) || level === 0;
   return (
     <div>
       <div className="flex items-center py-0.5 hover:bg-gray-100" style={{ paddingLeft: `${level * 16}px` }}>
-        <div className="mr-1 w-4">
+        <div className="mr-1 w-4 shrink-0">
           {node.children.length > 0 && (
-            <button onClick={() => setOpen(!open)} aria-label={open ? `Collapse ${node.name}` : `Expand ${node.name}`}>
+            <button
+              onClick={() => setOpen(!open)}
+              aria-label={open ? `Collapse ${node.name}` : `Expand ${node.name}`}
+              title={folder ? undefined : "Its parts as columns"}
+            >
               {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
             </button>
           )}
@@ -93,13 +120,18 @@ function TreeNode({
           onClick={() => onToggle(node)}
           role="checkbox"
           aria-checked={state === "all" ? true : state === "partial" ? "mixed" : false}
-          className="flex flex-1 items-center gap-1.5 text-left text-xs"
+          className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-xs"
         >
           <Box state={state} />
-          <span>{node.name}</span>
-          {node.children.length > 0 && (
-            <span className="text-[10px] text-gray-500">
+          <span className="shrink-0">{node.name}</span>
+          {folder && node.fields.length > 1 && (
+            <span className="shrink-0 text-[10px] text-gray-500">
               {shown} of {node.fields.length}
+            </span>
+          )}
+          {node.description && (
+            <span className="truncate text-[10px] text-gray-500" title={node.description}>
+              {node.description}
             </span>
           )}
         </button>

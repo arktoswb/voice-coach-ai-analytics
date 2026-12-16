@@ -108,17 +108,19 @@ export function formatOffset(ms: number): string {
 }
 
 // How long ago a time was, as a phrase.
-export function formatAgo(value: string, now: number): string {
+// short: units cut to min, h and d, where room is scarce.
+export function formatAgo(value: string, now: number, short = false): string {
   const minutes = Math.floor((now - new Date(value).getTime()) / 60_000);
   if (minutes < 1) {
     return "just now";
   }
   if (minutes < 60) {
-    return `${minutes} minute${minutes === 1 ? "" : "s"} ago`;
+    return short ? `${minutes} min ago` : `${minutes} minute${minutes === 1 ? "" : "s"} ago`;
   }
   const hours = Math.floor(minutes / 60);
   if (hours < 48) {
-    return `${hours} hour${hours === 1 ? "" : "s"} ago`;
+    return short ? `${hours} h ago` : `${hours} hour${hours === 1 ? "" : "s"} ago`;
   }
-  return `${Math.floor(hours / 24)} days ago`;
+  const days = Math.floor(hours / 24);
+  return short ? `${days} d ago` : `${days} days ago`;
 }

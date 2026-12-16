@@ -54,9 +54,10 @@ class TableParams:
 class Row:
     key: dict[str, Value | None]
     summary: Summary
-    # The fields worth slicing by (category group) with one value in all the
-    # row's entries, other than its slices: what its entries have in common,
-    # such as the theme of a row of users who all chose it.
+    # The fields with one value in all the row's entries: what they have in
+    # common, such as the theme of a row of users who all chose it, or all
+    # of one user's fields in a row of one user. Left out: the row's slices,
+    # its key, and the table's common fields, the same in every row.
     common: dict[str, Value]
 
 
@@ -66,6 +67,9 @@ class Table:
     rows: list[Row]
     filters: list[str]
     slices: list[str]
+    # The fields with one value in all the kept entries, shown once for the
+    # table instead of in each row.
+    common: dict[str, Value]
     # The fields the kept entries can be sliced by, with their numbers of
     # values.
     slice_options: list[dict[str, Any]]
@@ -85,6 +89,7 @@ class Table:
                 }
                 for r in self.rows
             ],
+            "common": self.common,
             "filters": self.filters,
             "slices": self.slices,
             "slice_options": self.slice_options,
@@ -99,43 +104,49 @@ class Table:
         out = io.StringIO()
         writer = csv.writer(out)
         names = [c["field"] for c in self.columns]
-        writer.writerow([_safe(n) for n in [*self.slices, *names]])
+        writer.writerow([safe_text(n) for n in [*self.slices, *names]])
         for row in self.rows:
             cells = [row.summary.cell(n) or {} for n in names]
             writer.writerow(
                 [
-                    *(_csv_text(v) for v in row.key.values()),
+                    *(csv_text(v) for v in row.key.values()),
                     *(_csv_value(c) for c in cells),
                 ]
             )
         return out.getvalue()
 
 
-def _safe(value: str) -> str:
+def safe_text(value: str) -> str:
+    """Text as a CSV cell: escaped when a spreadsheet would run it as a
+    formula."""
     if value.startswith(FORMULA_PREFIXES):
         return FORMULA_ESCAPE + value
     return value
 
 
-def _csv_text(value: Value | None) -> str:
+def csv_text(value: Value | None) -> str:
     """A value as a cell: numbers as they are, text made safe."""
     found = text(value) or ""
     if isinstance(value, int | float) and not isinstance(value, bool):
         return found
-    return _safe(found)
+    return safe_text(found)
 
 
 def _csv_value(cell: dict[str, Any]) -> str:
     if "value" in cell:
-        return _csv_text(cell["value"])
+        return csv_text(cell["value"])
     if "min" in cell:
         low, high = text(cell["min"]), text(cell["max"])
-        return _safe(f"{low} to {high}")
+        return safe_text(f"{low} to {high}")
     return ""
 
 
 def _unit(name: str, categories: dict[str, Category], rows: list[Row]) -> Unit:
     if categories.get(name) is Category.TIMESTAMP:
+        return Unit.TIMESTAMP
+    # A time's earliest or latest is a time too.
+    field, _, part = name.rpartition("/")
+    if part in ("min", "max") and categories.get(field) is Category.TIMESTAMP:
         return Unit.TIMESTAMP
     for row in rows:
         cell = row.summary.cell(name)
@@ -171,6 +182,16 @@ def create_table(
     slices = parse_slices(params.slices)
     kept = keep(entries, filters)
     sliced = {s.field for s in slices}
+    shared: dict[str, Value] = {}
+    if kept:
+        everything = summarize(
+            kept, categories, params.absent_metrics, distinct_field, precision
+        )
+        shared = {
+            name: cell["value"]
+            for name, cell in everything.metadata.items()
+            if "value" in cell
+        }
     rows = []
     for key, found in group(kept, slices):
         summary = summarize(
@@ -183,9 +204,7 @@ def create_table(
                 common={
                     name: cell["value"]
                     for name, cell in summary.metadata.items()
-                    if "value" in cell
-                    and categories.get(name) is Category.GROUP
-                    and name not in sliced
+                    if "value" in cell and name not in sliced and name not in shared
                 },
             )
         )
@@ -202,6 +221,7 @@ def create_table(
     return Table(
         columns=[{"field": n, "unit": _unit(n, categories, rows).value} for n in names],
         rows=rows,
+        common=shared,
         filters=[str(f) for f in filters],
         slices=[s.label for s in slices],
         slice_options=slice_options(kept, slices),

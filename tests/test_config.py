@@ -13,6 +13,7 @@ from app.core.config import (
     AppConfig,
     ConfigError,
     LineParameter,
+    MetricsEntity,
     Secrets,
     SeriesGraph,
     SeriesLine,
@@ -397,3 +398,41 @@ def test_a_logs_timeline_needs_groups(configs_copy: Path) -> None:
     path.write_text(json.dumps(data))
     with pytest.raises(ConfigError, match="timeline needs groups"):
         load_config(configs_copy, env_file=None)
+
+
+def test_a_field_takes_its_own_description_or_its_longest_prefixs() -> None:
+    entity = MetricsEntity.model_validate(
+        {
+            "description": "",
+            "time_field": "t",
+            "distinct_field": None,
+            "series_end": "now",
+            "detail_fields": [],
+            "fields": {"data/": "Any.", "data/x/": "Of x.", "data/x/own": "Own."},
+        }
+    )
+    assert entity.describe("data/y") == "Any."
+    assert entity.describe("data/x/z") == "Of x."
+    assert entity.describe("data/x/own") == "Own."
+    assert entity.describe("other") is None
+
+
+def test_a_conversation_reads_detail_fields() -> None:
+    entity = {
+        "description": "",
+        "time_field": "t",
+        "distinct_field": None,
+        "series_end": "now",
+        "detail_fields": ["model_input"],
+    }
+    found = MetricsEntity.model_validate(
+        {**entity, "conversation": {"system": "model_input/system", "messages": []}}
+    )
+    assert found.conversation is not None
+    with pytest.raises(ValidationError, match="detail field"):
+        MetricsEntity.model_validate(
+            {
+                **entity,
+                "conversation": {"messages": [{"role": "user", "path": "prompt"}]},
+            }
+        )

@@ -14,10 +14,12 @@ import {
 } from "recharts";
 import type { NameType, ValueType } from "recharts/types/component/DefaultTooltipContent";
 
-import { RATIO_AGGREGATES, type Aggregate, type SeriesGraph } from "@/lib/api";
+import { NUMBER_AGGREGATES, RATIO_AGGREGATES, type Aggregate, type SeriesGraph } from "@/lib/api";
 import { ColorSlots } from "@/lib/colors";
 import { formatDay, formatNumber, formatPercent } from "@/lib/format";
 import type { GraphData, GraphLine } from "@/lib/useSeriesStream";
+
+const MILLISECONDS_PER_SECOND = 1000;
 
 const WHOLE_AGGREGATES: Aggregate[] = ["count", "distinct", "returning"];
 
@@ -40,6 +42,7 @@ export function GraphCard({
   graph,
   data,
   changed,
+  units,
   onEdit,
   onRemove,
   onReset,
@@ -48,6 +51,8 @@ export function GraphCard({
   data: GraphData | undefined;
   // The viewer changed this configured graph: it can be reset.
   changed: boolean;
+  // By number field: its unit, from the entity's schema.
+  units: Record<string, string>;
   onEdit: () => void;
   onRemove: () => void;
   onReset: () => void;
@@ -57,7 +62,13 @@ export function GraphCard({
   const slots = useRef(new ColorSlots());
   const status = data?.status ?? "waiting";
   const ratio = graph.lines.every((line) => RATIO_AGGREGATES.includes(line.aggregate));
-  const format = ratio ? formatPercent : formatNumber;
+  // Every line a value of a field in milliseconds, such as a latency: drawn
+  // in seconds, so the axis picks round seconds for its ticks.
+  const seconds = graph.lines.every(
+    (line) => NUMBER_AGGREGATES.includes(line.aggregate) && line.field !== null && units[line.field] === "ms",
+  );
+  const scale = seconds ? MILLISECONDS_PER_SECOND : 1;
+  const format = ratio ? formatPercent : seconds ? (value: number) => `${formatNumber(value)} s` : formatNumber;
   // Counts of entries or values: whole numbers on the axis.
   const whole = graph.lines.every((line) => WHOLE_AGGREGATES.includes(line.aggregate));
 
@@ -76,11 +87,12 @@ export function GraphCard({
       (data?.buckets ?? []).map((bucket, index) => {
         const row: Record<string, string | number | null> = { bucket };
         for (const s of series) {
-          row[s.id] = s.line.values[index] ?? null;
+          const value = s.line.values[index] ?? null;
+          row[s.id] = value === null ? null : value / scale;
         }
         return row;
       }),
-    [data?.buckets, series],
+    [data?.buckets, series, scale],
   );
   const drawn = new Set(data?.lines.map((line) => line.label));
   const failed = new Set(data?.errors.map((error) => error.line));

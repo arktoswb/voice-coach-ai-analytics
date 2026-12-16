@@ -5,7 +5,7 @@ import { useRef, useState } from "react";
 
 import { Menu } from "./Menu";
 import { Section } from "./Panel";
-import { RefreshStatus } from "./RefreshStatus";
+import { Freshness, RefreshButton } from "./RefreshStatus";
 
 const PANEL_WIDTH = { initial: 272, min: 220, max: 480 };
 
@@ -77,24 +77,29 @@ export function Frame({
         </div>
       </aside>
       <main className="flex min-w-0 flex-1 flex-col">
-        <header className="flex flex-wrap items-start gap-3 border-b border-gray-200 bg-white px-4 py-3 shadow-sm">
+        {/* Narrow: the menu button and the title, then a row of the data's
+            freshness on the left and the buttons on the right. Wide: one row,
+            the buttons and freshness at the right of the title. */}
+        <header className="flex flex-wrap items-start gap-x-3 gap-y-2 border-b border-gray-200 bg-white px-4 py-3 shadow-sm">
           <button
-            className="flex items-center gap-1.5 rounded-md bg-gray-800 p-2 text-sm text-white lg:hidden"
+            className="shrink-0 rounded-md bg-gray-800 p-2 text-white lg:hidden"
             onClick={() => setOpen(true)}
+            aria-label="Menu"
+            title="Menu"
           >
             <MenuIcon size={16} />
-            Menu
           </button>
           <div className="min-w-0 flex-1">
             {heading && (
               <p className="text-xs font-medium tracking-wide text-gray-500 uppercase">{heading}</p>
             )}
-            <h1 className="text-lg font-semibold">{title}</h1>
+            <h1 className="text-lg leading-snug font-semibold break-words">{title}</h1>
             {description && <p className="text-sm text-gray-600">{description}</p>}
           </div>
-          <div className="flex items-center gap-3">
-            {actions}
-            <RefreshStatus />
+          <div className="flex w-full min-w-0 items-center gap-2 lg:w-auto lg:gap-3">
+            <Freshness className="flex-1 lg:order-2 lg:flex-none lg:text-right" />
+            {actions && <div className="shrink-0 lg:order-1">{actions}</div>}
+            <RefreshButton className="lg:order-3" />
           </div>
         </header>
         <div className="custom-scrollbar relative flex-1 overflow-auto">{children}</div>

@@ -6,7 +6,7 @@ import { useState } from "react";
 import type { LogEntry, LogsResponse, Timeline } from "@/lib/api";
 import { formatClock, formatDuration, formatOffset, formatTime, formatValue } from "@/lib/format";
 
-import { Fields } from "./LogsView";
+import { Fields, SummaryButtons } from "./LogsView";
 import { JsonPopup } from "./JsonPopup";
 
 type Group = NonNullable<LogsResponse["entry_groups"]>[number];
@@ -69,7 +69,8 @@ export function SessionTimeline({
 
   return (
     <div className="mb-3 rounded-lg border border-gray-300 bg-white">
-      <button className="flex w-full items-start gap-2 p-3 text-left" onClick={() => setOpen(!open)}>
+      <div className="flex items-start gap-2 p-3">
+        <button className="flex min-w-0 flex-1 items-start gap-2 text-left" onClick={() => setOpen(!open)}>
         {open ? <ChevronUp size={16} className="mt-0.5 shrink-0" /> : <ChevronDown size={16} className="mt-0.5 shrink-0" />}
         <div className="min-w-0 flex-1 space-y-1.5">
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
@@ -103,7 +104,9 @@ export function SessionTimeline({
             </div>
           )}
         </div>
-      </button>
+        </button>
+        <SummaryButtons summary={group.summary} />
+      </div>
       {open && (
         <ol className="border-t border-gray-200 py-1">
           {entries.map((entry) => (

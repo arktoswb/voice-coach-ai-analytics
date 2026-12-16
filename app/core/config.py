@@ -419,6 +419,31 @@ class SeriesEnd(StrEnum):
     LAST_ENTRY = "last_entry"
 
 
+class ConversationMessage(_Model):
+    # Who said it, such as user or assistant.
+    role: str
+    # Where it is: a field, then the keys into its value, such as
+    # model_input/user for the user key of the model_input field.
+    path: str
+
+
+class Conversation(_Model):
+    """Where an entry, such as an agent call, holds what was said: its system
+    prompt and its messages in order. The dashboard shows them as a message
+    history and a system prompt."""
+
+    # The path of the system prompt, as a message's path.
+    system: str | None = None
+    messages: list[ConversationMessage] = []
+
+
+class FieldUnit(StrEnum):
+    """The unit of a number field."""
+
+    # Milliseconds: graphs show seconds.
+    MILLISECONDS = "ms"
+
+
 class MetricsEntity(_Model):
     description: str
     # The metadata field that places an entry in time.
@@ -429,6 +454,36 @@ class MetricsEntity(_Model):
     # Fields the loader puts in an entry's details, shown only when the entry
     # is opened, never aggregated.
     detail_fields: list[str]
+    # The description of each field. A key ending in / describes every field
+    # that starts with it, unless the field has its own.
+    fields: dict[str, str] = {}
+    # The unit of each number field that has one, such as ms for a latency in
+    # milliseconds, which graphs show in seconds.
+    units: dict[str, FieldUnit] = {}
+    # Where its entries hold a conversation, if they do. Each path starts at
+    # a detail field: an entry's details come when it is opened.
+    conversation: Conversation | None = None
+
+    @model_validator(mode="after")
+    def _check_conversation(self) -> Self:
+        if self.conversation is None:
+            return self
+        paths = [m.path for m in self.conversation.messages]
+        if self.conversation.system is not None:
+            paths.append(self.conversation.system)
+        for path in paths:
+            if path.split("/")[0] not in self.detail_fields:
+                raise ValueError(
+                    f"conversation: {path} does not start at a detail field"
+                )
+        return self
+
+    def describe(self, field: str) -> str | None:
+        """The field's description: its own, or that of its longest prefix."""
+        if field in self.fields:
+            return self.fields[field]
+        prefixes = [k for k in self.fields if k.endswith("/") and field.startswith(k)]
+        return self.fields[max(prefixes, key=len)] if prefixes else None
 
 
 class LogsPage(_Model):
@@ -498,6 +553,9 @@ class MetricsConfig(_Model):
     # user/name.
     user_prefix: str
     cache: ResultCache
+    # The fields every summary of entries has, such as size/count, and their
+    # descriptions.
+    summary_fields: dict[str, str]
     logs_page: LogsPage
     time_series: TimeSeriesConfig
     entities: dict[str, MetricsEntity]

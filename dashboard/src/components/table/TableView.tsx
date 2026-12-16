@@ -22,13 +22,64 @@ import { Frame } from "../Frame";
 import { JsonPopup } from "../logs/JsonPopup";
 import { Chips, FilterHelp, Section, SliceHelp, TimeFilters } from "../Panel";
 import { ResetButton } from "../ResetButton";
-import { ColumnTree } from "./ColumnTree";
+import { ColumnTree, type TreeField } from "./ColumnTree";
 
 // Every summary has these: its number of entries, and of distinct values of
 // the entity's distinct field, such as users.
 const SIZE_COLUMNS = ["size/count", "size/distinct"];
 
 type Details = { title: string; value: unknown };
+
+// The parts of a field a table may show as columns, as the backend names
+// them after the field: SUBMETRICS in app/services/metrics/aggregate.py.
+type Part = { name: string; description: string };
+const METRIC_PARTS: Part[] = [
+  { name: "mean", description: "The mean in the row." },
+  { name: "min", description: "The least in the row." },
+  { name: "max", description: "The greatest in the row." },
+  { name: "sum", description: "The sum in the row." },
+  { name: "n", description: "How many of the row's entries have a value." },
+];
+// A "since" condition on a time, as the time filters write it:
+// created_at:range:(2026-12-09T15:40): has the time 2026-12-09T15:40.
+const SINCE = /^(.+):range:\(([^)]+)\):$/;
+
+function since(condition: string, timeField: string): Date | null {
+  const found = SINCE.exec(condition);
+  if (!found || found[1] !== timeField) {
+    return null;
+  }
+  // The time filters write UTC without a zone: read it as UTC.
+  const text = /([zZ]|[+-]\d\d:\d\d)$/.test(found[2]) ? found[2] : `${found[2]}Z`;
+  const time = new Date(text);
+  return Number.isNaN(time.getTime()) ? null : time;
+}
+
+// Another time slice of the same length, before those the table has: the
+// one "since" time filter becomes a slice, and the filter moves back by the
+// span between it and the earliest time slice, or now. Rows then split the
+// entries by period, such as this week and the week before. null when the
+// filters do not have exactly one "since" filter on the time field.
+function addTimeSlice(filters: string[], slices: string[], timeField: string): { filters: string[]; slices: string[] } | null {
+  const found = filters.filter((f) => since(f, timeField) !== null);
+  if (found.length !== 1) {
+    return null;
+  }
+  const filter = found[0];
+  const start = since(filter, timeField)!.getTime();
+  const earliest = Math.min(Date.now(), ...slices.map((s) => since(s, timeField)?.getTime() ?? Infinity));
+  const before = new Date(start - (earliest - start)).toISOString().slice(0, 16);
+  return {
+    filters: [...filters.filter((f) => f !== filter), `${timeField}:range:(${before}):`],
+    slices: [...slices, filter],
+  };
+}
+
+const TIME_PARTS: Part[] = [
+  { name: "min", description: "The earliest in the row." },
+  { name: "max", description: "The latest in the row." },
+  { name: "n", description: "How many of the row's entries have one." },
+];
 
 // A table: rows of the entries sliced, each with what its entries have in
 // common on the left, and a cell per column. Columns are picked in the
@@ -67,24 +118,45 @@ export function TableView({ dashboard, view }: { dashboard: Dashboard; view: Vie
       setState({ ...state, columns });
     }
   };
+  const timeSlice = schema ? addTimeSlice(state.filters, state.slices, schema.time_field) : null;
+  const descriptions = schema?.descriptions ?? {};
+  // A field and its description, with its parts as columns: a metric's
+  // mean, min, max, sum and n; a time's earliest, latest and n.
+  const treeField = (field: string, parts: Part[]): TreeField => ({
+    field,
+    description: descriptions[field],
+    parts: parts.map((part) => ({ field: `${field}/${part.name}`, name: part.name, description: part.description })),
+  });
   const groups = [
     {
       name: "metadata",
-      fields: schema?.fields.metadata.map((f) => f.field) ?? [],
+      fields: (schema?.fields.metadata ?? []).map((f) => treeField(f.field, f.category === "timestamp" ? TIME_PARTS : [])),
     },
     {
       name: "metrics",
       fields: [
-        ...SIZE_COLUMNS.filter((c) => c !== "size/distinct" || schema?.distinct_field),
-        ...(schema?.fields.metrics ?? []),
+        ...SIZE_COLUMNS.filter((c) => c !== "size/distinct" || schema?.distinct_field).map((f) => treeField(f, [])),
+        ...(schema?.fields.metrics ?? []).map((f) => treeField(f, METRIC_PARTS)),
       ],
     },
   ];
+  // A column's description: its field's, or, for a part, the part's of its
+  // field's.
+  const describeColumn = (field: string): string | undefined => {
+    if (descriptions[field]) {
+      return descriptions[field];
+    }
+    const base = field.slice(0, field.lastIndexOf("/"));
+    const name = field.slice(field.lastIndexOf("/") + 1);
+    const part = [...METRIC_PARTS, ...TIME_PARTS].find((p) => p.name === name);
+    return part ? [descriptions[base], part.description].filter(Boolean).join(" ") : undefined;
+  };
   const describe = (field: string) => {
     const metadata = schema?.fields.metadata.find((f) => f.field === field);
     const column = data?.columns.find((c) => c.field === field);
     return {
       field,
+      description: describeColumn(field),
       kind: metadata ? "metadata" : "metric",
       ...(metadata ? { category: metadata.category } : {}),
       unit: column?.unit,
@@ -158,6 +230,17 @@ export function TableView({ dashboard, view }: { dashboard: Dashboard; view: Vie
         {!data && loading && <Loading />}
         {data && (
           <>
+            {Object.keys(data.common).length > 0 && (
+              <div className="mb-2 rounded bg-white px-3 py-2 text-xs text-gray-700 shadow-sm">
+                <span className="font-medium">Same in every entry: </span>
+                {Object.entries(data.common).map(([name, value], index) => (
+                  <span key={name} title={describeColumn(name)}>
+                    {index > 0 && ", "}
+                    {name}: {formatValue(value)}
+                  </span>
+                ))}
+              </div>
+            )}
             <div className="mb-2 flex items-center justify-between text-xs text-gray-600">
               <span className="flex items-center gap-2">
                 {data.rows.length} row{data.rows.length === 1 ? "" : "s"} of {data.total_entries} entries
@@ -176,7 +259,10 @@ export function TableView({ dashboard, view }: { dashboard: Dashboard; view: Vie
                 <thead>
                   <tr className="bg-gray-200">
                     <th className="border-r border-b border-gray-300 p-2 text-left align-bottom text-[11px] font-medium text-green-700">
-                      {data.slices.join(", ")}
+                      {[
+                        ...data.slices.filter((name) => !schema || !since(name, schema.time_field)),
+                        ...(schema && data.slices.some((name) => since(name, schema.time_field)) ? [`${schema.time_field} period`] : []),
+                      ].join(", ")}
                     </th>
                     {data.columns.map((column) => (
                       <th key={column.field} className="group relative border-b border-gray-300 p-2 text-left align-bottom">
@@ -195,7 +281,7 @@ export function TableView({ dashboard, view }: { dashboard: Dashboard; view: Vie
                         </div>
                         <button
                           onClick={() => setDetails({ title: column.field, value: describe(column.field) })}
-                          title="Details"
+                          title={describeColumn(column.field) ?? "Details"}
                           className={`flex items-end gap-1 rounded px-0.5 text-left text-[11px] leading-tight font-medium whitespace-pre-wrap hover:bg-blue-100 ${filtered(column.field, state.filters) ? "text-blue-700" : ""}`}
                         >
                           {column.field.replaceAll("/", "/\n")}
@@ -217,7 +303,7 @@ export function TableView({ dashboard, view }: { dashboard: Dashboard; view: Vie
                             className="w-full rounded text-left hover:bg-blue-100"
                             title="Details"
                           >
-                            <RowName slices={row.key} common={row.common} filters={state.filters} />
+                            <RowName slices={row.key} common={row.common} filters={state.filters} timeField={schema?.time_field} />
                           </button>
                         </td>
                         {data.columns.map((column) => {
@@ -243,6 +329,17 @@ export function TableView({ dashboard, view }: { dashboard: Dashboard; view: Vie
               </table>
               {data.rows.length === 0 && <p className="p-4 text-center text-gray-500">No entries match.</p>}
             </div>
+            {timeSlice && (
+              <div className="mt-2">
+                <button
+                  onClick={() => setState({ ...state, ...timeSlice })}
+                  title="Split the rows by period: the time filter becomes a row slice, and an earlier period of the same length joins the table"
+                  className="inline-flex items-center rounded border-b border-gray-300 bg-blue-50 px-2.5 py-1.5 text-xs text-gray-700 transition-colors hover:bg-blue-200"
+                >
+                  + Add time slice
+                </button>
+              </div>
+            )}
           </>
         )}
       </div>
@@ -261,18 +358,27 @@ function RowName({
   slices,
   common,
   filters,
+  timeField,
 }: {
   slices: Record<string, unknown>;
   common: Record<string, unknown>;
   filters: string[];
+  timeField: string | undefined;
 }) {
-  const sliced = Object.entries(slices);
+  const times = Object.entries(slices).filter(([name, value]) => timeField && typeof value === "boolean" && since(name, timeField));
+  const timeNames = new Set(times.map(([name]) => name));
+  const sliced = Object.entries(slices).filter(([name]) => !timeNames.has(name));
   const shared = Object.entries(common);
-  if (sliced.length === 0 && shared.length === 0) {
+  if (sliced.length === 0 && shared.length === 0 && times.length === 0) {
     return <span className="text-gray-500">all</span>;
   }
   return (
     <div className="space-y-0.5">
+      {timeField && times.length > 0 && (
+        <div className="text-green-700" title={times.map(([name, value]) => `${name} ${value}`).join("\n")}>
+          {timeField}: {period(times, filters, timeField)}
+        </div>
+      )}
       {sliced.map(([name, value]) => (
         <div key={name} className="text-green-700">
           {name}: {value === null ? <i>none</i> : formatValue(value)}
@@ -285,6 +391,23 @@ function RowName({
       ))}
     </div>
   );
+}
+
+// The period a row of time slices covers: from the latest "since" it is in,
+// or the time filter's, to the earliest it is before.
+function period(times: [string, unknown][], filters: string[], timeField: string): string {
+  const starts = [
+    ...times.filter(([, inside]) => inside).map(([name]) => since(name, timeField)!),
+    ...filters.map((f) => since(f, timeField)).filter((t): t is Date => t !== null),
+  ];
+  const ends = times.filter(([, inside]) => !inside).map(([name]) => since(name, timeField)!);
+  const start = starts.length ? new Date(Math.max(...starts.map((t) => t.getTime()))) : null;
+  const end = ends.length ? new Date(Math.min(...ends.map((t) => t.getTime()))) : null;
+  const show = (time: Date) => formatTime(time.toISOString());
+  if (start && end) {
+    return `${show(start)} to ${show(end)}`;
+  }
+  return start ? `since ${show(start)}` : end ? `before ${show(end)}` : "all";
 }
 
 function HeaderButton({ title, onClick, children }: { title: string; onClick: () => void; children: React.ReactNode }) {

@@ -112,6 +112,7 @@ export function TimeseriesView({ dashboard, view }: { dashboard: Dashboard; view
               graph={graph}
               data={series[graph.id]}
               changed={configured !== undefined && !same(configured, graph)}
+              units={schema?.units ?? {}}
               onEdit={() => setEditing(graph)}
               onRemove={() => setGraphs(state.graphs.filter((g) => g.id !== graph.id))}
               onReset={() => configured && replace(configured)}
