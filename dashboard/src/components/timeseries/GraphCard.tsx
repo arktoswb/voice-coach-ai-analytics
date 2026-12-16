@@ -100,6 +100,19 @@ export function GraphCard({
   const partial = (data?.partial ?? false) && rows.length > 0;
   const chartRows = partial ? rows.slice(0, -1) : rows;
   const lastBucket = partial ? String(rows[rows.length - 1].bucket) : null;
+  // By series, the index of its only drawn value, or null: worked out once
+  // here, not for each point.
+  const lone = useMemo(
+    () =>
+      new Map(
+        series.map((s) => {
+          const drawn = partial ? s.line.values.length - 1 : s.line.values.length;
+          const found = s.line.values.slice(0, drawn).flatMap((value, index) => ((value ?? null) === null ? [] : [index]));
+          return [s.id, found.length === 1 ? found[0] : null];
+        }),
+      ),
+    [series, partial],
+  );
   const drawn = new Set(data?.lines.map((line) => line.label));
   const failed = new Set(data?.errors.map((error) => error.line));
   const done = drawn.size + [...failed].filter((label) => !drawn.has(label)).length;
@@ -206,14 +219,7 @@ export function GraphCard({
                     strokeLinejoin="round"
                     connectNulls
                     dot={({ cx, cy, index }: DotProps) => (
-                      <IsolatedDot
-                        key={`dot-${index}`}
-                        cx={cx}
-                        cy={cy}
-                        index={index}
-                        color={s.color}
-                        values={partial ? s.line.values.slice(0, -1) : s.line.values}
-                      />
+                      <LoneDot key={`dot-${index}`} cx={cx} cy={cy} index={index} color={s.color} lone={lone.get(s.id) ?? null} />
                     )}
                     activeDot={{ r: 4, stroke: "#ffffff", strokeWidth: 2 }}
                     isAnimationActive
@@ -242,12 +248,11 @@ type DotProps = { cx?: number; cy?: number | null; index?: number };
 // A line runs across the buckets without a value, such as a ratio's days
 // under its min_denominator, so a sparse line still reads as one. A line's
 // only value draws no line: show it as a dot, so it is not lost.
-function IsolatedDot({ cx, cy, index, color, values }: DotProps & { color: string; values: (number | null)[] }) {
-  if (index === undefined || cx === undefined || cy === undefined || cy === null || (values[index] ?? null) === null) {
+function LoneDot({ cx, cy, index, color, lone }: DotProps & { color: string; lone: number | null }) {
+  if (index === undefined || index !== lone || cx === undefined || cy === undefined || cy === null) {
     return <g key={`dot-${index}`} />;
   }
-  const alone = values.every((value, other) => other === index || (value ?? null) === null);
-  return alone ? <circle key={`dot-${index}`} cx={cx} cy={cy} r={2.5} fill={color} /> : <g key={`dot-${index}`} />;
+  return <circle key={`dot-${index}`} cx={cx} cy={cy} r={2.5} fill={color} />;
 }
 
 function IconButton({

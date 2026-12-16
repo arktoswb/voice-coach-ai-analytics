@@ -9,6 +9,7 @@ size/distinct, the number of distinct values of the entity's distinct field,
 such as its users.
 """
 
+from bisect import bisect_left
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -117,14 +118,27 @@ def _metadata(
     return summary
 
 
-def percentile(numbers: list[float], which: float) -> float:
-    """The percentile of the numbers, which must not be empty, interpolated
-    between the two nearest ranks: 0 is the least, 100 the greatest."""
+def percentile(numbers: list[float], which: float, zeros: int = 0) -> float:
+    """The percentile of the numbers and as many more zeros, which together
+    must not be empty, interpolated between the two nearest ranks: 0 is the
+    least, 100 the greatest. The zeros are counted, not listed, so a sparse
+    metric of many entries costs only its values."""
     ordered = sorted(numbers)
-    rank = (len(ordered) - 1) * which / 100
+    below = bisect_left(ordered, 0.0)
+
+    def at(index: int) -> float:
+        # In order: the negative numbers, the zeros, then the rest.
+        if index < below:
+            return ordered[index]
+        if index < below + zeros:
+            return 0.0
+        return ordered[index - zeros]
+
+    size = len(ordered) + zeros
+    rank = (size - 1) * which / 100
     low = int(rank)
-    high = min(low + 1, len(ordered) - 1)
-    return ordered[low] + (ordered[high] - ordered[low]) * (rank - low)
+    high = min(low + 1, size - 1)
+    return at(low) + (at(high) - at(low)) * (rank - low)
 
 
 def _metrics(
@@ -139,23 +153,27 @@ def _metrics(
     summary: dict[str, dict[str, float]] = {}
     for name in sorted(found):
         values = found[name]
+        low, high = min(values), max(values)
+        zeros = 0
         if len(values) < len(entries):
             if absent is AbsentMetrics.ALL_OR_NOTHING:
                 continue
             if absent is AbsentMetrics.NULLIFY:
                 # The entries without it count as 0.
-                values = values + [0.0] * (len(entries) - len(values))
-        n = len(values)
+                zeros = len(entries) - len(values)
+                low, high = min(low, 0.0), max(high, 0.0)
+        n = len(values) + zeros
         total = sum(values)
         summary[name] = {
             "value": round(total / n, precision),
-            "min": min(values),
-            "max": max(values),
+            "min": low,
+            "max": high,
             "sum": round(total, precision),
             "n": n,
         }
         for part, which in PERCENTILES.items():
-            summary[name][part] = round(percentile(values, which), precision)
+            found_at = percentile(values, which, zeros)
+            summary[name][part] = round(found_at, precision)
     return summary
 
 

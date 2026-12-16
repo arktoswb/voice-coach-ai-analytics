@@ -524,6 +524,11 @@ def test_percentile_interpolates_between_the_nearest_values() -> None:
     assert percentile([1.0, 2.0, 3.0, 4.0], 50) == 2.5
     assert percentile([4.0, 1.0, 3.0, 2.0], 0) == 1
     assert percentile([4.0, 1.0, 3.0, 2.0], 100) == 4
+    # Zeros counted, not listed, take their place among the numbers.
+    for numbers, zeros in (([-2.0, 5.0, 3.0], 2), ([4.0], 3), ([], 2)):
+        for which in (0, 25, 50, 95, 100):
+            listed = percentile([*numbers, *[0.0] * zeros], which)
+            assert percentile(numbers, which, zeros) == listed
 
 
 def test_a_median_line_ignores_an_outlier_the_mean_follows() -> None:
