@@ -3,6 +3,9 @@
 - POST table: rows sliced and summed up, as the table view shows them.
 - POST table/csv: the same table as CSV.
 - GET schema: the entity's fields and the options the other endpoints take.
+- POST slices: the fields the entries that match some filters can be sliced
+  or grouped by, for a viewer to pick from. A time series line asks with the
+  view's filters and its own.
 - POST logs: entries one by one, or grouped, a page at a time.
 - GET logs/{entry_id}: one entry with its details, by its name, which
   may hold "/".
@@ -57,6 +60,12 @@ class LogsRequest(BaseModel):
     offset: int = Field(default=0, ge=0)
     # Default: logs_page.default of the metrics config.
     limit: int | None = Field(default=None, ge=1)
+
+
+class SlicesRequest(BaseModel):
+    filters: list[str] = []
+    # Fields already sliced by, left out of the answer.
+    slices: list[str] = []
 
 
 class TimeseriesRequest(BaseModel):
@@ -117,6 +126,14 @@ def make_router(entity: str) -> APIRouter:
                 "max": config.metrics.logs_page.max,
             },
         }
+
+    @router.post("/slices")
+    def slices(
+        request: SlicesRequest, config: ConfigDep, store: MetricsStoreDep
+    ) -> dict[str, Any]:
+        return answer(
+            lambda: views.slices(store, entity, request.filters, request.slices)
+        )
 
     @router.post("/logs")
     def logs(

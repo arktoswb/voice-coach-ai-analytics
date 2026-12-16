@@ -37,7 +37,7 @@ This repo is the analytics service. It has a backend with its own DB and a web d
   - `core/`. Config loader (`config.py`), shared dependencies (`deps.py`), error answers (`errors.py`), DB setup and migration runner (`database.py`).
   - `routers/`. Endpoints for the dashboard, one file per domain. Thin: parse, call a service, answer.
     - `health.py`, `status.py` (the service's reachability, key, feed checkpoint, last pull and its error), `feed.py` (`POST /feed/pull`: pull now), `dashboards.py` (the dashboard list, and the series of a timeseries view). The backend keeps no viewer state: the dashboard keeps it in the URL.
-    - `analytics/`. One router per metrics entity under `/analytics/<entity>/`: table, table CSV, schema, logs, log entry and time series, built by `make_router` in `factory.py`.
+    - `analytics/`. One router per metrics entity under `/analytics/<entity>/`: table, table CSV, schema, slices (the fields the filtered entries can be sliced by, for a viewer to pick from), logs, log entry and time series, built by `make_router` in `factory.py`.
     - `schemas.py`. Request and response models shared by several routers. A model used by one router stays in its file.
   - `services/`. Business logic, one folder per domain.
     - `source_service/`. The HTTP client of the service (`client.py`): base URL, version headers, analytics key, the feed, acknowledge and snapshot calls and their answers. The only code that calls the service. It never writes the service's data.

@@ -13,7 +13,7 @@ from typing import Any
 
 from app.core.config import AbsentMetrics
 from app.services.metrics.conditions import Condition
-from app.services.metrics.entry import Category, Entry, Value
+from app.services.metrics.entry import Category, Entry, Value, categorize, text
 
 SIZE_COUNT = "size/count"
 SIZE_DISTINCT = "size/distinct"
@@ -143,13 +143,21 @@ def newest_first(entries: Sequence[Entry], time_field: str) -> list[Entry]:
     return timed + untimed
 
 
-def group_candidates(
-    categories: dict[str, Category], taken: list[Condition]
-) -> list[str]:
-    """Fields worth slicing or grouping by, other than those taken."""
+def slice_options(
+    entries: Sequence[Entry], taken: list[Condition]
+) -> list[dict[str, Any]]:
+    """The fields the entries can be sliced or grouped by, other than those
+    taken, each with its number of values, fewest first: every metadata
+    field but times that has more than one value among these entries, an
+    entry without the field counting as one more value. Computed from the
+    entries given, filtered already, so a filter that keeps one Historic Data
+    metric leaves only the field that metric is grouped by."""
     used = {c.field for c in taken}
-    return sorted(
-        name
-        for name, category in categories.items()
-        if category is Category.GROUP and name not in used
-    )
+    times = {n for n, c in categorize(entries).items() if c is Category.TIMESTAMP}
+    names = {n for e in entries for n in e.metadata} - used - times
+    options = []
+    for name in names:
+        found = {text(e.metadata.get(name)) for e in entries}
+        if len(found) > 1:
+            options.append({"field": name, "values": len(found)})
+    return sorted(options, key=lambda o: (o["values"], o["field"]))

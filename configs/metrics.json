@@ -66,7 +66,7 @@
       "detail_fields": []
     },
     "historic": {
-      "description": "Historic Data: one entry per frozen day, metric of configs/historic.json and group, with its count.",
+      "description": "Historic Data: one entry per frozen day, metric of configs/historic.json and group, with its count. A grouped metric's group is in the field its group_by names, such as agent.",
       "time_field": "day",
       "distinct_field": null,
       "series_end": "last_entry",

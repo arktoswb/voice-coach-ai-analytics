@@ -19,6 +19,8 @@ from app.core.config import (
     load_config,
 )
 from app.main import create_app
+from app.services.metrics import store
+from app.services.metrics.loaders import historic
 
 
 def test_repo_configs_load(config: AppConfig) -> None:
@@ -309,3 +311,13 @@ def test_lines_of_a_graph_have_unique_labels_but_may_share_parameter_ids() -> No
     graph["lines"] = [line("a"), line("a")]
     with pytest.raises(ValidationError, match="unique"):
         SeriesGraph.model_validate(graph)
+
+
+def test_a_historic_group_by_may_not_take_a_field_of_every_entry(
+    config: AppConfig,
+) -> None:
+    metric = next(m for m in config.historic.metrics if m.group_by is not None)
+    clashing = metric.model_copy(update={"group_by": next(iter(historic.OWN_FIELDS))})
+    historic_config = config.historic.model_copy(update={"metrics": [clashing]})
+    with pytest.raises(ConfigError, match="a field of every Historic Data entry"):
+        store.check_config(config.model_copy(update={"historic": historic_config}))

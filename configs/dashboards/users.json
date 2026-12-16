@@ -36,7 +36,7 @@
           "description": "Users at the end of each day, by color theme.",
           "granularity": "day",
           "lines": [
-            {"label": "Users", "aggregate": "sum", "field": "count", "filters": ["metric:in:users_by_theme"], "slice_field": "group"}
+            {"label": "Users", "aggregate": "sum", "field": "count", "filters": ["metric:in:users_by_theme"], "slice_field": "theme"}
           ]
         },
         {
@@ -45,7 +45,7 @@
           "description": "Users at the end of each day, by coach voice.",
           "granularity": "day",
           "lines": [
-            {"label": "Users", "aggregate": "sum", "field": "count", "filters": ["metric:in:users_by_voice"], "slice_field": "group"}
+            {"label": "Users", "aggregate": "sum", "field": "count", "filters": ["metric:in:users_by_voice"], "slice_field": "voice_id"}
           ]
         },
         {
@@ -91,7 +91,7 @@
           "description": "Agent calls each day, by agent.",
           "granularity": "day",
           "lines": [
-            {"label": "Calls", "aggregate": "sum", "field": "count", "filters": ["metric:in:agent_calls_by_agent"], "slice_field": "group"}
+            {"label": "Calls", "aggregate": "sum", "field": "count", "filters": ["metric:in:agent_calls_by_agent"], "slice_field": "agent"}
           ]
         }
       ]

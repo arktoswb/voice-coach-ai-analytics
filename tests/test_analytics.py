@@ -244,6 +244,31 @@ def test_a_viewer_changes_a_lines_parameter(
         assert response.status_code == 400
 
 
+def test_historic_data_offers_only_its_metrics_group_field_to_slice_by(
+    client: TestClient, analytics_config: AppConfig
+) -> None:
+    entity = next(
+        e
+        for e, s in analytics_config.metrics.entities.items()
+        if s.series_end is SeriesEnd.LAST_ENTRY
+    )
+    offered = {}
+    for metric in analytics_config.historic.metrics:
+        answer = post(
+            client,
+            f"/analytics/{entity}/slices",
+            {"filters": [f"metric:in:{metric.id}"]},
+        )
+        fields = [o["field"] for o in answer["slice_options"]]
+        if metric.group_by is None:
+            assert fields == [], metric.id
+        else:
+            assert set(fields) <= {metric.group_by}, metric.id
+            offered[metric.id] = fields
+    # The fake feed has more than one theme on a frozen day.
+    assert any(offered.values())
+
+
 def test_table_csv(client: TestClient) -> None:
     response = client.post(
         "/analytics/users/table/csv", json={"slices": ["user_id"], "columns": ["name"]}

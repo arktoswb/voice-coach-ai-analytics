@@ -13,9 +13,9 @@ from typing import Any
 from app.core.config import AbsentMetrics
 from app.services.metrics.aggregate import (
     group,
-    group_candidates,
     latest,
     newest_first,
+    slice_options,
     summarize,
 )
 from app.services.metrics.conditions import keep, parse
@@ -46,7 +46,7 @@ def create_logs(
     answer: dict[str, Any] = {
         "filters": [str(f) for f in filters],
         "groups": [g.label for g in groups],
-        "group_candidates": group_candidates(categories, groups),
+        "group_options": slice_options(kept, groups),
         "total_entries": len(kept),
         "offset": params.offset,
         "limit": params.limit,

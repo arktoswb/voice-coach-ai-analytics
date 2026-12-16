@@ -18,7 +18,7 @@ from app.services.metrics.aggregate import (
     SIZE_DISTINCT,
     Summary,
     group,
-    group_candidates,
+    slice_options,
     summarize,
 )
 from app.services.metrics.conditions import keep, parse
@@ -54,7 +54,9 @@ class Table:
     rows: list[Row]
     filters: list[str]
     slices: list[str]
-    slice_candidates: list[str]
+    # The fields the kept entries can be sliced by, with their numbers of
+    # values.
+    slice_options: list[dict[str, Any]]
     sort_by: str | None
     sort_order: SortOrder
     total_entries: int
@@ -69,7 +71,7 @@ class Table:
             ],
             "filters": self.filters,
             "slices": self.slices,
-            "slice_candidates": self.slice_candidates,
+            "slice_options": self.slice_options,
             "sort_by": self.sort_by,
             "sort_order": self.sort_order,
             "total_entries": self.total_entries,
@@ -175,7 +177,7 @@ def create_table(
         rows=rows,
         filters=[str(f) for f in filters],
         slices=[s.label for s in slices],
-        slice_candidates=group_candidates(categories, slices),
+        slice_options=slice_options(kept, slices),
         sort_by=params.sort_by,
         sort_order=params.sort_order,
         total_entries=len(kept),

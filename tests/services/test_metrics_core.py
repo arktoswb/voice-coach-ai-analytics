@@ -11,7 +11,7 @@ from app.core.config import (
     CsvConfig,
     SortOrder,
 )
-from app.services.metrics.aggregate import SIZE_COUNT, SIZE_DISTINCT
+from app.services.metrics.aggregate import SIZE_COUNT, SIZE_DISTINCT, slice_options
 from app.services.metrics.conditions import Operator, fill, keep, parse, parse_one
 from app.services.metrics.entry import Category, Entry, categorize
 from app.services.metrics.logs import LogsParams, create_logs
@@ -138,7 +138,7 @@ def test_table_shows_the_range_of_a_time_with_repeated_values() -> None:
         NOW.isoformat(),
         len(ENTRIES),
     )
-    assert "time" not in table["slice_candidates"]
+    assert "time" not in {o["field"] for o in table["slice_options"]}
 
 
 def test_table_sums_up_a_field_mixing_a_time_and_a_boolean() -> None:
@@ -179,7 +179,18 @@ def test_table_slices_into_rows_and_sums_them_up() -> None:
     assert rows["remake"]["latency"]["n"] == 1
     assert [r["key"]["agent"] for r in answer["rows"]] == ["create", "remake"]
     assert answer["total_entries"] == len(ENTRIES)
-    assert "agent" not in answer["slice_candidates"]
+    # Not the time, not agent, already sliced by; ok is present or missing.
+    assert answer["slice_options"] == [
+        {"field": "ok", "values": 2},
+        {"field": "user_id", "values": 2},
+    ]
+
+
+def test_slice_options_come_from_the_filtered_entries_only() -> None:
+    kept = keep(ENTRIES, parse(["agent:in:create"]))
+    # Both create calls have no ok and the same agent: only user_id varies.
+    assert slice_options(kept, []) == [{"field": "user_id", "values": 2}]
+    assert slice_options(kept, parse(["user_id"])) == []
 
 
 def test_table_keeps_true_and_1_apart_as_filters_do() -> None:

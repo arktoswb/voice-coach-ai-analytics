@@ -25,7 +25,7 @@ from app.models import TelemetryEvent
 from app.services.change_feed.entities import table_of
 from app.services.metrics.conditions import fill, parse
 from app.services.metrics.entry import Category, Entry, categorize, field_names
-from app.services.metrics.loaders import LOADERS
+from app.services.metrics.loaders import LOADERS, historic
 
 
 class UnknownEntity(LookupError):
@@ -57,6 +57,12 @@ def check_config(config: AppConfig) -> None:
         if column not in columns or not isinstance(columns[column].type, JSON):
             raise ConfigError(
                 f"metrics.json, flatten: {column} is no JSON field of telemetry"
+            )
+    for metric in config.historic.metrics:
+        if metric.group_by in historic.OWN_FIELDS:
+            raise ConfigError(
+                f"historic.json, metric {metric.id}: group_by {metric.group_by} "
+                "is a field of every Historic Data entry"
             )
     for dashboard in config.dashboards.dashboards:
         for view in dashboard.views:

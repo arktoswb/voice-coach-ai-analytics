@@ -6,7 +6,8 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from app.core.config import AppConfig, SeriesEnd, SeriesLine, TimeseriesView
-from app.services.metrics.conditions import fill
+from app.services.metrics.aggregate import slice_options
+from app.services.metrics.conditions import fill, keep, parse
 from app.services.metrics.logs import LogsParams, create_logs
 from app.services.metrics.store import Dataset, MetricsStore
 from app.services.metrics.table import Table, TableParams, create_table
@@ -44,6 +45,23 @@ def logs(
         )
 
     return store.answer("logs", entity, asdict(params), compute)
+
+
+def slices(
+    store: MetricsStore, entity: str, filters: list[str], taken: list[str]
+) -> dict[str, Any]:
+    """The fields the entries that match the filters can be sliced by, other
+    than those taken. ValueError when a condition is not valid."""
+
+    def compute() -> dict[str, Any]:
+        kept = keep(store.dataset(entity).entries, parse(filters))
+        return {
+            "filters": filters,
+            "slices": taken,
+            "slice_options": slice_options(kept, parse(taken)),
+        }
+
+    return store.answer("slices", entity, [filters, taken], compute)
 
 
 def entry(store: MetricsStore, entity: str, name: str) -> dict[str, Any] | None:
