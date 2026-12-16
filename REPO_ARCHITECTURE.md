@@ -9,6 +9,7 @@ This repo is the analytics service. It has a backend with its own DB and a web d
 ## Layout
 
 - `README.md`. Concise. What is included, what is not, how the repo can be useful.
+- `screenshots/`. Dashboard screenshots the README shows, named by view and `_desktop` or `_mobile`.
 - `LICENSE`. MIT.
 - `.github/workflows/ci.yml`. Backend: spellcheck, lint, format, type check, tests. Dashboard: lint, type check, build.
 - `CLAUDE.md`. Commands, session start and end routine, rules.

@@ -1,19 +1,62 @@
 # Voice Coach AI analytics
 
-Analytics for the Voice Coach AI service: a backend with its own DB that reads the service's change feed, and a web dashboard.
+An example of in-house analytics for any service with users and AI agents. A backend with its own DB reads the service's change feed, and a web dashboard shows users, telemetry and agent calls.
 
-Work in progress. Today it has:
+It is the analytics client of the [Voice Coach AI service](https://github.com/arktoswb/voice-coach-ai-service), a simplified example repo that runs on your own computer. Business logic lives in `configs/`, and [REPO_ARCHITECTURE.md](REPO_ARCHITECTURE.md) says where everything goes.
 
-- The feed reader. Every refresh interval, or on `POST /feed/pull`, the backend reads the service's change feed into the analytics data its dashboard views use: users, artifacts, the coach Session Log, feature requests, contact messages, agent calls and telemetry events, each with only the fields the views need, and acknowledges the changes. A new DB, or a reader that fell behind, rebuilds from the service's snapshot. Deleting a user here removes their rows, as the service does.
-- Historic Data: anonymous counts per day, frozen once the day is over, so charts keep their past after deletions.
-- `GET /status`: the service's reachability, the feed checkpoint and the last pull. `GET /feed`: how fresh the data is, cheaply, for the dashboard.
-- Metrics endpoints for each entity (users, telemetry events, agent calls, feature requests, contact messages, Historic Data) under `/analytics/<entity>/`: a table sliced into rows, the same table as CSV, the entity's fields, the fields a viewer can slice the filtered entries by, logs one by one or grouped, the logs as CSV, one log entry with its details, and time series by day or week.
-- Dashboards defined in `configs/dashboards/`, one file each, in the order of `menu.json`. Each view names its entity, columns, slices or groups, default filters, and for time series the graphs and their lines. `POST /dashboards/<dashboard>/views/<view>/series` streams a time series view's graphs line by line, as each is computed: the configured graphs, or the ones a viewer changed or made. Share and retention lines take a threshold, the least denominator a day or week needs to show a value. Agent calls have A/B logs, a control call next to its variant calls, and A/B results by experiment and variant.
-- The web dashboard: the list of dashboards, then each view as time series graphs, a table or logs, with a control panel for filters, slices, groups, columns and days. A table picks its columns from a tree with each field's description, a metric's mean, min, max, sum, count, median and p95 included as columns of their own for the CSV export, a field in ms shown in seconds, shows on the left what each row's entries have in common and above it what all of them do, opens the details of a column or a cell, and, with a time filter, adds earlier periods of the same length as rows. A viewer edits, adds and removes graphs and lines, their parameters and thresholds included, in a graph's settings. Each graph draws its lines as they come, and leaves out the last day or week while it is not over, which the graph's table shows as so far. Everything a viewer changes lives in the URL, so a refresh or a shared link shows the same view, and Reset view goes back to the config. Logs download as CSV, show a group's aggregated metadata and metrics, and an agent call's message history and system prompt. Telemetry sessions show as timelines: user, device, time span, the screens visited, and each event at its time into the visit. The top right says how long ago the data was pulled, with a button to pull now.
+![Dashboards overview](screenshots/dashboards_overview_desktop.png)
 
-Built for small data. Each entity's entries are loaded whole into memory, and every request computes over all of them in Python. Entries, and answers up to a size set in `configs/metrics.json`, stay in memory until the next pull that changes the data, so repeated requests answer at once, but expect views to slow down once an entity holds thousands of entries. A real product would aggregate in the DB or send events to a third-party analytics tool.
+## What is included
 
-See [REPO_ARCHITECTURE.md](REPO_ARCHITECTURE.md) for where everything goes.
+The change-feed ingest. Every refresh interval, or on `POST /feed/pull`, the backend reads the service's change feed: users, artifacts, the coach Session Log, feature requests, contact messages, agent calls and telemetry events, each with only the fields the views need. A new DB, or a reader that fell behind, rebuilds from the service's snapshot. Historic Data keeps anonymous counts per day, frozen once the day is over, so charts keep their past after users are deleted.
+
+The dashboards, each defined in one file in `configs/dashboards/`:
+
+- Feedback: feature requests and contact messages.
+- Users: Historic Data, signups, active users, retention and activity by day and week, the users table, the telemetry table, and telemetry sessions as timelines.
+- AI agent calls: agents performance (failures, slow calls, median and p95 latency, tokens), agent logs with each call's messages and system prompt, A/B logs with each control call next to its variant calls, and A/B results.
+
+A view is time series graphs, a table or logs. A viewer filters, slices, groups, picks columns, edits graphs and lines, and downloads CSV. Everything a viewer changes lives in the URL, so a shared link shows the same view.
+
+![Agents performance](screenshots/agents_performance_graphs_desktop.png)
+
+![Users table](screenshots/users_table_desktop.png)
+
+![Historic data](screenshots/historic_data_graphs_desktop.png)
+
+<p>
+  <img src="screenshots/agent_logs_mobile.png" alt="Agent logs" width="24%">
+  <img src="screenshots/ab_agent_experiments_logs_mobile.png" alt="A/B agent logs" width="24%">
+  <img src="screenshots/ab_agent_experiments_table_mobile.png" alt="A/B results" width="24%">
+  <img src="screenshots/retention_graphs_mobile.png" alt="Retention" width="24%">
+</p>
+
+## What is not included
+
+- Hosting.
+- OAuth or any other login.
+- Privacy controls. Everything about every user is visible here: names, messages, agent inputs and outputs, every telemetry event.
+
+## Where it is most useful
+
+Reviewing agents' work: every agent call with its input, system prompt, messages and output, next to the user who made it, its latency and tokens, and A/B experiments side by side.
+
+For conventional user metrics, such as signups, retention and funnels, connect a third-party analytics service.
+
+## Scale
+
+Not expected to work well with large numbers. Each entity is loaded whole into memory and every request computes over it in Python. By the time the numbers grow, connect a third-party analytics service. The shared telemetry contract, one event format for the service and every client, defined in the service's `integration_docs/TELEMETRY.md`, is what makes that step easy: the same events go to the new service unchanged.
+
+Tested on about 500 users and 100k telemetry events. The first activity view took about 4 seconds to load, then everything worked fast: any user metrics, and repeated calls.
+
+## Why a separate repo and DB
+
+- The service stays small. Its DB holds what the app needs; telemetry and Historic Data live only here.
+- Analytics never slows the app down. Heavy reads hit this DB, not the service's.
+- The service's schema can change freely. The change feed and the telemetry format in its `integration_docs/` are the only contract.
+- History survives. Deleting a user or an artifact in the service removes them here too, but the frozen daily counts keep them.
+- Analytics can be replaced. A third-party service can read the same feed and the same events, and the service does not change.
+- Access is separate. Who may see everything about every user is decided here, apart from who may use the app.
 
 ## Run locally
 
