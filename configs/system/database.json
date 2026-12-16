@@ -1,4 +1,4 @@
 {
-  "description": "SQLite file in data/ (gitignored), the analytics DB. Filled only from the service's change feed and snapshot, never by reading the service's DB. A relative sqlite path is resolved from the repo root.",
-  "url": "sqlite:///data/analytics.db"
+  "description": "SQLite file in data/ (gitignored), the analytics DB. Filled only from the service's change feed and snapshot, never by reading the service's DB. A relative sqlite path is resolved from the repo root. On the test data branch, data/demo.db, written by scripts/demo_data/generate.py, so the real analytics DB is never touched.",
+  "url": "sqlite:///data/demo.db"
 }

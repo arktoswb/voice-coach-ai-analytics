@@ -32,7 +32,12 @@
         "Logs views may show groups as timelines: telemetry sessions with user, device, screens visited and events in time.",
         "Tables: columns from a tree with field descriptions (configs/metrics.json), and a field's parts as columns, such as latency_ms/max, CSV included; each row's common fields, and the table's; a column's or a cell's details. Users table: one row until sliced.",
         "Field units in configs/metrics.json: graphs of fields in ms, such as latency_ms, show seconds.",
-        "Logs: Download logs (POST /analytics/<entity>/logs/csv), aggregated metadata and metrics JSON of a group, and an agent call's message history and system prompt from the conversation in configs/metrics.json."
+        "Logs: Download logs (POST /analytics/<entity>/logs/csv), aggregated metadata and metrics JSON of a group, and an agent call's message history and system prompt from the conversation in configs/metrics.json.",
+        "Agent calls have served, false for an A/B variant call; Agents performance shows only served calls from the service.",
+        "Session timelines show a user who logged in during the visit, and ms fields of events as durations.",
+        "Series say when their last bucket is not over, such as this week; graphs leave it out, and their tables show it as so far.",
+        "Graph lines run across days or weeks without a value, such as a ratio under its min_denominator.",
+        "Table cells of fields in ms, such as latency_ms and its mean, min, max and sum, show seconds, under a header named in seconds, such as latency_s."
       ],
       "compatibility": "In development: no compatibility promised yet."
     }

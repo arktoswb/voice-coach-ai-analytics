@@ -94,6 +94,12 @@ export function GraphCard({
       }),
     [data?.buckets, series, scale],
   );
+  // The last bucket, when not over yet, counts only part of its day or week:
+  // drawn, it would read as a drop. The chart leaves it out; the table shows
+  // it, as so far.
+  const partial = (data?.partial ?? false) && rows.length > 0;
+  const chartRows = partial ? rows.slice(0, -1) : rows;
+  const lastBucket = partial ? String(rows[rows.length - 1].bucket) : null;
   const drawn = new Set(data?.lines.map((line) => line.label));
   const failed = new Set(data?.errors.map((error) => error.line));
   const done = drawn.size + [...failed].filter((label) => !drawn.has(label)).length;
@@ -160,11 +166,11 @@ export function GraphCard({
       <div className="relative h-64">
         {status === "waiting" && <Waiting />}
         {showTable ? (
-          <DataTable rows={rows} series={series} format={format} withYear={withYear} />
+          <DataTable rows={rows} series={series} format={format} withYear={withYear} lastBucket={lastBucket} />
         ) : (
-          rows.length > 0 && (
+          chartRows.length > 0 && (
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={rows} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
+              <LineChart data={chartRows} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
                 <CartesianGrid vertical={false} stroke={INK.grid} />
                 <XAxis
                   dataKey="bucket"
@@ -198,7 +204,17 @@ export function GraphCard({
                     strokeWidth={2}
                     strokeLinecap="round"
                     strokeLinejoin="round"
-                    dot={({ cx, cy, index }: DotProps) => <IsolatedDot key={`dot-${index}`} cx={cx} cy={cy} index={index} color={s.color} values={s.line.values} />}
+                    connectNulls
+                    dot={({ cx, cy, index }: DotProps) => (
+                      <IsolatedDot
+                        key={`dot-${index}`}
+                        cx={cx}
+                        cy={cy}
+                        index={index}
+                        color={s.color}
+                        values={partial ? s.line.values.slice(0, -1) : s.line.values}
+                      />
+                    )}
                     activeDot={{ r: 4, stroke: "#ffffff", strokeWidth: 2 }}
                     isAnimationActive
                     animationDuration={700}
@@ -211,20 +227,27 @@ export function GraphCard({
         {status === "done" && rows.length === 0 && data?.errors.length === 0 && (
           <div className="flex h-full items-center justify-center text-sm text-gray-500">No data</div>
         )}
+        {!showTable && rows.length > 0 && chartRows.length === 0 && (
+          <div className="flex h-full items-center justify-center text-sm text-gray-500">
+            Only this {graph.granularity} so far: see the table
+          </div>
+        )}
       </div>
     </div>
   );
 }
 
-type DotProps = { cx?: number; cy?: number; index?: number };
+type DotProps = { cx?: number; cy?: number | null; index?: number };
 
-// A value with no value on either side draws no line: show it as a dot, so
-// a thresholded ratio line's lone days are not lost.
+
+// A line runs across the buckets without a value, such as a ratio's days
+// under its min_denominator, so a sparse line still reads as one. A line's
+// only value draws no line: show it as a dot, so it is not lost.
 function IsolatedDot({ cx, cy, index, color, values }: DotProps & { color: string; values: (number | null)[] }) {
-  if (index === undefined || cx === undefined || cy === undefined || values[index] === null) {
+  if (index === undefined || cx === undefined || cy === undefined || cy === null || (values[index] ?? null) === null) {
     return <g key={`dot-${index}`} />;
   }
-  const alone = (values[index - 1] ?? null) === null && (values[index + 1] ?? null) === null;
+  const alone = values.every((value, other) => other === index || (value ?? null) === null);
   return alone ? <circle key={`dot-${index}`} cx={cx} cy={cy} r={2.5} fill={color} /> : <g key={`dot-${index}`} />;
 }
 
@@ -310,11 +333,13 @@ function DataTable({
   series,
   format,
   withYear,
+  lastBucket,
 }: {
   rows: Record<string, string | number | null>[];
   series: Series[];
   format: (value: number) => string;
   withYear: boolean;
+  lastBucket: string | null;
 }) {
   return (
     <div className="custom-scrollbar h-full overflow-auto">
@@ -332,7 +357,10 @@ function DataTable({
         <tbody>
           {[...rows].reverse().map((row) => (
             <tr key={String(row.bucket)} className="border-b border-gray-100">
-              <td className="p-1.5 whitespace-nowrap">{formatDay(String(row.bucket), withYear)}</td>
+              <td className="p-1.5 whitespace-nowrap">
+                {formatDay(String(row.bucket), withYear)}
+                {row.bucket === lastBucket && ", so far"}
+              </td>
               {series.map((s) => {
                 const value = row[s.id];
                 return (

@@ -248,11 +248,17 @@ class PullConfig(_Model):
         return self
 
 
+class DemoSourceConfig(_Model):
+    description: str
+    enabled: bool
+
+
 class ChangeFeedConfig(_Model):
     """configs/system/change_feed.json"""
 
     description: str
     source_service: SourceServiceConfig
+    demo_source: DemoSourceConfig
     key_header: str
     key_secret: str
     rebuild_error_codes: RebuildErrorCodes

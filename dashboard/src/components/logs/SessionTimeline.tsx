@@ -22,6 +22,25 @@ function valueOf(entry: LogEntry, field: string): unknown {
   return field in entry.metadata ? entry.metadata[field] : entry.metrics[field];
 }
 
+// The value of a header field: the one the group's entries share, or, when
+// only some entries have it, as a visit that began before login, the one
+// value all of those entries agree on.
+function headerValue(group: Group, entries: LogEntry[], field: string): unknown {
+  const shared = group.summary.metadata[field]?.value;
+  if (shared !== undefined && shared !== null && shared !== "") {
+    return shared;
+  }
+  const found = new Set(
+    entries.map((e) => valueOf(e, field)).filter((v) => v !== undefined && v !== null && v !== "").map((v) => String(v)),
+  );
+  return found.size === 1 ? [...found][0] : undefined;
+}
+
+// An inline value, in its unit: a duration in ms reads as one.
+function inlineValue(value: unknown, unit: string | undefined): string {
+  return unit === "ms" && typeof value === "number" ? formatDuration(value) : formatValue(value);
+}
+
 // The values of the path fields in time order, a value repeated in a row
 // shown once: the screens a visit went through.
 function pathOf(entries: LogEntry[], fields: string[]): string[] {
@@ -46,12 +65,14 @@ export function SessionTimeline({
   timeline,
   columns,
   timeField,
+  units,
   defaultOpen,
 }: {
   group: Group;
   timeline: Timeline;
   columns: string[];
   timeField: string;
+  units: Record<string, string>;
   entity: string;
   defaultOpen: boolean;
 }) {
@@ -62,7 +83,7 @@ export function SessionTimeline({
   const end = times.length ? Math.max(...times) : null;
   const path = pathOf(entries, timeline.path);
   const header = timeline.header
-    .map((field) => ({ field, value: group.summary.metadata[field]?.value }))
+    .map((field) => ({ field, value: headerValue(group, entries, field) }))
     .filter(({ value }) => value !== undefined && value !== null && value !== "");
   const key = Object.values(group.key).map((v) => formatValue(v)).join(", ");
   const pathFields = new Set(timeline.path);
@@ -118,6 +139,7 @@ export function SessionTimeline({
               columns={columns.filter((c) => c !== timeField && !pathFields.has(c))}
               pathFields={timeline.path}
               inlinePrefixes={timeline.inline_prefixes}
+              units={units}
             />
           ))}
         </ol>
@@ -133,6 +155,7 @@ function TimelineRow({
   columns,
   pathFields,
   inlinePrefixes,
+  units,
 }: {
   entry: LogEntry;
   start: number | null;
@@ -140,6 +163,7 @@ function TimelineRow({
   columns: string[];
   pathFields: string[];
   inlinePrefixes: string[];
+  units: Record<string, string>;
 }) {
   const [open, setOpen] = useState(false);
   const [json, setJson] = useState(false);
@@ -183,7 +207,7 @@ function TimelineRow({
           )}
           {inline.map(([name, value]) => (
             <span key={name} className="text-gray-500">
-              {name.replace(/^[^/]*\//, "")}=<span className="text-gray-800">{formatValue(value)}</span>
+              {name.replace(/^[^/]*\//, "")}=<span className="text-gray-800">{inlineValue(value, units[name])}</span>
             </span>
           ))}
         </span>

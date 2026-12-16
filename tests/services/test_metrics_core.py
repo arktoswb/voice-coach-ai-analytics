@@ -442,7 +442,27 @@ def test_series_can_end_at_the_last_entry_instead_of_now() -> None:
     assert answer["buckets"][-1] == NOW.replace(hour=0).isoformat()
     assert answer["lines"][0]["values"] == [0, 1, 2, 1]
     empty = create_series([], params, "time", None)
-    assert empty == {"buckets": [], "lines": []}
+    assert empty == {"buckets": [], "partial": False, "lines": []}
+
+
+def test_the_last_bucket_is_partial_until_it_is_over() -> None:
+    # A series that ends now is in the middle of its last bucket.
+    assert series([Line("Calls", Aggregate.COUNT)])["partial"] is True
+    # Data that ends at its last entry comes in whole days: a day is over,
+    # a week is not before the day that ends it.
+    week = 7 * DAY
+    sunday = NOW + timedelta(days=(6 - NOW.weekday()))
+    for seconds, last, partial in (
+        (DAY, NOW, False),
+        (week, NOW, True),
+        (week, sunday, False),
+    ):
+        params = SeriesParams(
+            buckets=Buckets(ORIGIN, seconds, last + timedelta(days=7), 14, 100, True),
+            lines=[Line("Calls", Aggregate.COUNT)],
+        )
+        entries = [*ENTRIES, call("5", "create", last)]
+        assert create_series(entries, params, "time", None)["partial"] is partial
 
 
 def test_a_filter_does_not_move_the_end_at_the_last_entry() -> None:

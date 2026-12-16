@@ -1,0 +1,272 @@
+{
+  "description": "What scripts/demo_data/generate.py simulates, on the test data branch only. Dates are UTC days. The data starts at historic.start_date of configs/historic.json and ends now. Every rate is per day unless named otherwise. Names, emails and texts are made up.",
+  "seed": 20261216,
+  "signups": {
+    "description": "New users a day: from start_per_day on the first day to end_per_day on the last, times weekend_factor on Saturday and Sunday, plus spikes. A spike's users take the spike's personas.",
+    "start_per_day": 1.2,
+    "end_per_day": 3.6,
+    "weekend_factor": 1.35,
+    "spikes": [
+      {"date": "2026-10-14", "users": 34, "personas": {"tryer": 0.8, "casual": 0.15, "regular": 0.05}},
+      {"date": "2026-10-15", "users": 14, "personas": {"tryer": 0.75, "casual": 0.2, "regular": 0.05}}
+    ]
+  },
+  "personas": {
+    "description": "share: of the users of an ordinary day. return_rate: the chance of a visit on a later day, halving every half_life_days after signup. same_day_return: the chance of a second visit on the signup day. plays: coach sessions in a visit. delete_account: the chance a user deletes their account on their last visit.",
+    "tryer": {"share": 0.42, "return_rate": 0.12, "half_life_days": 3, "same_day_return": 0.12, "plays": [0, 1, 1], "delete_account": 0.08},
+    "casual": {"share": 0.38, "return_rate": 0.2, "half_life_days": 35, "same_day_return": 0.3, "plays": [0, 1, 1, 2], "delete_account": 0.03},
+    "regular": {"share": 0.2, "return_rate": 0.5, "half_life_days": 160, "same_day_return": 0.4, "plays": [1, 1, 2], "delete_account": 0.0}
+  },
+  "visit": {
+    "description": "Chances of what a user does in a return visit, each checked once per visit. second_visit_in_day: the chance of another visit the same day.",
+    "second_visit_in_day": 0.15,
+    "restored": 0.45,
+    "logged_out_before": 0.12,
+    "log_out": 0.1,
+    "create": 0.18,
+    "remake": 0.16,
+    "undo_remake": 0.12,
+    "manual_edit": 0.07,
+    "settings": 0.06,
+    "first_visit_settings": 0.6,
+    "voice_previews": [0, 1, 2, 3],
+    "session_log": 0.12,
+    "delete_session_log": 0.15,
+    "toggle_ai_access": 0.04,
+    "delete_artifact": 0.04,
+    "feature_request": 0.012,
+    "contact_message": 0.004,
+    "example_prompt": 0.55,
+    "retry_failed_task": 0.6,
+    "client_error": 0.01,
+    "anonymous_contact_per_day": 0.25
+  },
+  "player": {
+    "description": "completed: the chance a coach session reaches the end; otherwise the user exits after some steps. voice_input: the share of commands given by voice. pause: the chance of a pause and resume at a step. unmatched: the chance speech recognition hears something that matches no command, at a step. speech_cached: the chance a step's audio comes from the cache once the artifact was played. issue: the chance of a player issue, by browser.",
+    "completed": 0.62,
+    "voice_input": 0.58,
+    "pause": 0.06,
+    "repeat": 0.04,
+    "unmatched": 0.05,
+    "speech_cached": 0.85,
+    "max_steps_played": 12,
+    "issue": {"safari": 0.07, "chrome": 0.015, "firefox": 0.03, "edge": 0.015, "samsung_internet": 0.04},
+    "issue_by_browser": {
+      "safari": ["audio_autoplay_blocked", "microphone_denied"],
+      "firefox": ["speech_recognition_unsupported", "microphone_denied"],
+      "default": ["microphone_denied", "speech_audio_failed"]
+    },
+    "heard": {
+      "pause": ["pause", "stop", "wait"],
+      "resume": ["resume", "go on", "continue"],
+      "repeat": ["repeat", "again", "say that again"],
+      "next": ["next", "skip"],
+      "done": ["done", "finished", "okay done"],
+      "exit": ["exit", "stop the session"]
+    },
+    "unmatched_heard": ["what", "hold on a second", "uh", "is it time", "one more", "turn it up", "how many left"]
+  },
+  "users": {
+    "description": "names: first names, with a last initial added when taken. Themes and voices start at the service's defaults; settings_changed picks new ones by these weights.",
+    "default_theme": "black",
+    "default_voice": "Leda",
+    "theme_weights": {"black": 3, "ocean": 3, "cyberpunk": 2.5, "blue": 2, "cyan": 1.5},
+    "voice_weights": {"Leda": 2, "Achernar": 1.5, "Kore": 2.5, "Zephyr": 1.5, "Despina": 1, "Sulafat": 0.8, "Schedar": 0.6, "Fenrir": 1.5, "Sadachbia": 0.5, "Rasalgethi": 0.4, "Puck": 1.2, "Alnilam": 0.7},
+    "names": ["Maya", "Liam", "Ava", "Noah", "Zoe", "Ethan", "Chloe", "Lucas", "Mila", "Leo", "Nora", "Owen", "Isla", "Theo", "Ruby", "Finn", "Ella", "Jack", "Iris", "Sam", "Hana", "Kai", "Lena", "Max", "Aria", "Ben", "Clara", "Dan", "Eva", "Felix", "Grace", "Hugo", "Jonas", "Kira", "Luca", "Mira", "Nico", "Olga", "Pablo", "Quinn", "Rosa", "Sven", "Tara", "Umar", "Vera", "Will", "Yara", "Zane", "Amir", "Bea", "Cole", "Dina", "Eli", "Fay", "Gus", "Hiro", "Ivy", "Jude", "Kat", "Lars", "Mei", "Nils", "Omar", "Priya", "Rafa", "Sara", "Tom", "Uma", "Vik", "Wren", "Ximena", "Yusuf", "Anna", "Bruno", "Carla", "Dev", "Elif", "Femi", "Gia", "Hector", "Ilse", "Joao", "Keiko", "Lior", "Marta", "Nadia", "Oscar", "Paula", "Raj", "Sofia", "Tariq", "Ursula", "Vlad", "Wei", "Yuki", "Aiko", "Boris", "Celia", "Diego", "Emma", "Farah", "Goran", "Helga", "Ivan", "Jana", "Kofi", "Lucia", "Mateo", "Nina", "Otto", "Petra", "Rami", "Selin", "Timo", "Ugo", "Valentina", "Walter", "Xavi", "Yasmin", "Zara"],
+    "last_initials": "ABCDEFGHJKLMNOPRSTVWZ"
+  },
+  "devices": {
+    "description": "The system a user's browser reports, by weight. A user keeps one device and may add a second. timezone_offsets: UTC offsets in hours, by weight. hours: the local hours visits start at, by weight.",
+    "systems": [
+      {"weight": 30, "device_type": "phone", "os": "ios", "browser": "safari", "os_version": ["18.6", "26.1", "26.2"], "browser_version": ["26.1", "26.2"], "screen": [[390, 844], [393, 852], [430, 932]]},
+      {"weight": 22, "device_type": "phone", "os": "android", "browser": "chrome", "os_version": ["15", "16"], "browser_version": ["142.0", "143.0"], "screen": [[412, 915], [384, 854], [360, 800]]},
+      {"weight": 4, "device_type": "phone", "os": "android", "browser": "samsung_internet", "os_version": ["15", "16"], "browser_version": ["28.0", "29.0"], "screen": [[384, 832], [412, 915]]},
+      {"weight": 20, "device_type": "desktop", "os": "macos", "browser": "chrome", "os_version": ["15.6", "26.1"], "browser_version": ["142.0", "143.0"], "screen": [[1440, 900], [1512, 982], [1728, 1117]]},
+      {"weight": 7, "device_type": "desktop", "os": "macos", "browser": "safari", "os_version": ["15.6", "26.1"], "browser_version": ["26.1", "26.2"], "screen": [[1440, 900], [1512, 982]]},
+      {"weight": 10, "device_type": "desktop", "os": "windows", "browser": "chrome", "os_version": ["11"], "browser_version": ["142.0", "143.0"], "screen": [[1920, 1080], [1536, 864], [2560, 1440]]},
+      {"weight": 3, "device_type": "desktop", "os": "windows", "browser": "edge", "os_version": ["11"], "browser_version": ["142.0", "143.0"], "screen": [[1920, 1080], [1366, 768]]},
+      {"weight": 2, "device_type": "desktop", "os": "linux", "browser": "firefox", "os_version": ["6.12"], "browser_version": ["145.0", "146.0"], "screen": [[1920, 1080]]},
+      {"weight": 5, "device_type": "tablet", "os": "ios", "browser": "safari", "os_version": ["18.6", "26.1"], "browser_version": ["26.1"], "screen": [[820, 1180], [1024, 1366]]}
+    ],
+    "second_device": 0.2,
+    "languages": {"en-US": 10, "en-GB": 3, "de-DE": 2, "es-ES": 2, "fr-FR": 1.5, "pt-BR": 1.5, "pl-PL": 1, "ja-JP": 1},
+    "timezone_offsets": {"-8": 3, "-7": 1, "-5": 4, "-3": 1, "0": 2, "1": 4, "2": 2, "3": 1, "5.5": 1.5, "9": 1, "10": 0.5},
+    "hours": {"6": 2, "7": 4, "8": 3, "9": 1, "12": 2, "13": 1, "17": 2, "18": 4, "19": 4, "20": 3, "21": 2, "22": 1}
+  },
+  "client_versions": {
+    "description": "The website's version from each date on. api_version is the service API it was built against.",
+    "api_version": "0.1.0",
+    "releases": [
+      {"from": "2026-08-01", "version": "0.1.0"},
+      {"from": "2026-09-08", "version": "0.2.0"},
+      {"from": "2026-10-20", "version": "0.3.0"},
+      {"from": "2026-11-24", "version": "0.3.1"}
+    ]
+  },
+  "agents": {
+    "description": "How agent calls go. route_periods: the create and remake agents' route from each date on. latency: median seconds of a succeeded call, by agent and model, spread lognormally by latency_sigma. incidents: days when the provider failed more often and answered slower. experiments: A/B tests enabled between two dates; every call of the agent then has one variant call per variant, made after the control and only logged.",
+    "route_periods": [
+      {"from": "2026-08-01", "route": "openai_medium"},
+      {"from": "2026-10-01", "route": "openai_high"}
+    ],
+    "routes": {
+      "openai_low": {"provider": "openai", "model": "gpt-6-luna", "use_default_effort": true, "default_effort": "medium", "reasoning_effort": null, "max_output_tokens": 8000, "temperature": null},
+      "openai_medium": {"provider": "openai", "model": "gpt-6.1-terra", "use_default_effort": true, "default_effort": "medium", "reasoning_effort": null, "max_output_tokens": 16000, "temperature": null},
+      "openai_high": {"provider": "openai", "model": "gpt-6.2-sol", "use_default_effort": true, "default_effort": null, "reasoning_effort": null, "max_output_tokens": 32000, "temperature": null}
+    },
+    "latency": {
+      "create_artifact": {"gpt-6.1-terra": 6.5, "gpt-6.2-sol": 10.5},
+      "remake_artifact": {"gpt-6.1-terra": 5.0, "gpt-6.2-sol": 8.0},
+      "provider_check": {"gpt-6-luna": 1.1}
+    },
+    "latency_sigma": 0.42,
+    "low_reasoning_latency_factor": 0.55,
+    "output_tokens_per_step": {"gpt-6.1-terra": 70, "gpt-6.2-sol": 110, "gpt-6-luna": 40},
+    "reasoning_tokens": {"gpt-6.1-terra": [300, 900], "gpt-6.2-sol": [900, 2600], "gpt-6-luna": [40, 160]},
+    "low_reasoning_tokens": [150, 500],
+    "system_prompt_tokens": 1850,
+    "tokens_per_context_artifact": 260,
+    "provider_failed": 0.018,
+    "invalid_output": 0.012,
+    "low_reasoning_invalid_output": 0.035,
+    "incidents": [
+      {"from": "2026-11-04", "to": "2026-11-06", "provider_failed": 0.3, "latency_factor": 1.9}
+    ],
+    "provider_errors": [
+      "Request timed out after 120 s, 3 attempts",
+      "Rate limit reached for requests: 429 Too Many Requests, 3 attempts",
+      "The server had an error while processing your request: 500, 3 attempts",
+      "Connection reset by peer, 3 attempts"
+    ],
+    "invalid_output_errors": [
+      "Output does not fit the schema: steps: Field required",
+      "Output does not fit the schema: step_kind: Input should be 'timed', 'counted' or 'unmeasured'",
+      "Output is not JSON: Unterminated string at line 1 column 3912"
+    ],
+    "experiments": [
+      {"id": "remake_artifact_medium_effort", "agent": "remake_artifact", "from": "2026-10-06", "to": "2026-11-02", "variants": [{"id": "medium_route", "route": "openai_medium", "settings": {}, "prompt_variant": null}]},
+      {"id": "create_artifact_low_reasoning", "agent": "create_artifact", "from": "2026-11-16", "to": null, "variants": [{"id": "low_reasoning", "route": null, "settings": {"use_default_effort": false, "reasoning_effort": "low"}, "prompt_variant": null}]}
+    ],
+    "provider_check": {"per_week": 3, "questions": ["What is the capital of France?", "Say hello in one sentence.", "What day comes after Monday?", "Name one primary color."]},
+    "system_prompt": {
+      "create_artifact": "You write coach artifacts for a voice coach app. The coach plays an artifact step by step, out loud: an exercise routine, a yoga flow, a party game, a language drill, quiz questions, anything done one step at a time.\n\nYou answer with JSON in the given schema only.\n\nYou get what the user typed in the create box. Write a new artifact for it: title, description, steps, playlist settings and remake placeholders. Make what the user asked for, at the size they asked for. If the request leaves things open, pick what suits most people. Write in the language of the request.\n\nKeep within the rules you are given. The user's other artifacts are context: match their style, never copy them.",
+      "remake_artifact": "You write coach artifacts for a voice coach app. The coach plays an artifact step by step, out loud.\n\nYou answer with JSON in the given schema only.\n\nYou get one artifact and what the user wants changed. Write the whole artifact again with the change made, and new remake placeholders. Change only what the user asked for. When the request no longer fits the artifact, write a new artifact and set new_artifact to true.\n\nKeep within the rules you are given. The user's other artifacts are context: match their style, never copy them.",
+      "provider_check": "You answer the question in one short sentence."
+    },
+    "rules": {"limits": {"title_max_length": 200, "description_max_length": 500, "max_steps": 200, "step_text_max_length": 300, "answer_max_length": 300, "step_max_seconds": 86400, "step_max_reps": 10000, "max_remake_placeholders": 10, "remake_placeholder_max_length": 200}}
+  },
+  "example_prompts": ["twister", "exercise_routine", "yoga_flow", "language_practice", "trigonometry_questions"],
+  "artifacts": [
+    {
+      "example_prompt": "yoga_flow", "weight": 5,
+      "prompts": ["10 minute morning yoga flow for a beginner, 1 minute each pose.", "gentle yoga before bed, 10 minutes", "morning yoga to wake up, beginner level"],
+      "document": {"title": "Morning yoga", "description": "A gentle 10 minute flow for a beginner.", "step_kind": "timed", "steps": [{"text": "Mountain pose. Stand tall and breathe slowly", "seconds": 60}, {"text": "Forward fold. Let your head hang", "seconds": 60}, {"text": "Cat and cow. Arch and round your back with each breath", "seconds": 60}, {"text": "Downward dog. Press your heels toward the floor", "seconds": 60}, {"text": "Low lunge, right leg forward", "seconds": 60}, {"text": "Low lunge, left leg forward", "seconds": 60}, {"text": "Cobra. Lift your chest gently", "seconds": 60}, {"text": "Child's pose. Rest and breathe", "seconds": 60}, {"text": "Seated twist, both sides", "seconds": 60}, {"text": "Lie on your back and relax", "seconds": 60}], "playlist": {"shuffle": false, "random": false, "repeat": false}, "remake_placeholders": ["Make every pose 30 seconds longer", "Add a short breathing exercise at the end", "Make it 20 minutes"]}
+    },
+    {
+      "example_prompt": "exercise_routine", "weight": 6,
+      "prompts": ["A 15 minute full body workout with no equipment: a short warm up, squats, push-ups, lunges and a plank, with rests in between.", "quick home workout no equipment", "20 min HIIT for beginners", "full body routine I can do in a hotel room"],
+      "document": {"title": "Full body, no equipment", "description": "15 minutes: warm up, strength and a plank, with rests.", "step_kind": "timed", "steps": [{"text": "March in place to warm up", "seconds": 60}, {"text": "Arm circles", "seconds": 30}, {"text": "Squats", "seconds": 45}, {"text": "Rest", "seconds": 15}, {"text": "Push-ups, knees down if you need", "seconds": 45}, {"text": "Rest", "seconds": 15}, {"text": "Lunges, alternate legs", "seconds": 45}, {"text": "Rest", "seconds": 15}, {"text": "Glute bridges", "seconds": 45}, {"text": "Rest", "seconds": 15}, {"text": "Mountain climbers", "seconds": 30}, {"text": "Rest", "seconds": 15}, {"text": "Plank", "seconds": 45}, {"text": "Stretch your legs and arms", "seconds": 60}], "playlist": {"shuffle": false, "random": false, "repeat": false}, "remake_placeholders": ["Add a second round", "Swap push-ups for something easier", "Make the rests 30 seconds"]}
+    },
+    {
+      "example_prompt": null, "weight": 3,
+      "prompts": ["strength workout counted in reps", "upper body with reps, I say done after each", "calisthenics reps routine"],
+      "document": {"title": "Strength in reps", "description": "Say done after each set.", "step_kind": "counted", "steps": [{"text": "Squats", "reps": 20}, {"text": "Push-ups", "reps": 12}, {"text": "Walking lunges", "reps": 16}, {"text": "Sit-ups", "reps": 15}, {"text": "Burpees", "reps": 8}, {"text": "Superman holds", "reps": 10}, {"text": "Jumping jacks", "reps": 30}], "playlist": {"shuffle": false, "random": false, "repeat": true}, "remake_placeholders": ["Make every set 5 reps longer", "Add a core exercise", "Turn off repeat"]}
+    },
+    {
+      "example_prompt": "twister", "weight": 3,
+      "prompts": ["Twister. Add head on color, and take a shot.", "twister spinner for a party", "twister for kids"],
+      "document": {"title": "Twister", "description": "Every player does each move.", "step_kind": "unmeasured", "steps": [{"text": "Left hand, red"}, {"text": "Left hand, blue"}, {"text": "Left hand, yellow"}, {"text": "Left hand, green"}, {"text": "Right hand, red"}, {"text": "Right hand, blue"}, {"text": "Right hand, yellow"}, {"text": "Right hand, green"}, {"text": "Left foot, red"}, {"text": "Left foot, blue"}, {"text": "Right foot, yellow"}, {"text": "Right foot, green"}, {"text": "Head on red"}, {"text": "Head on blue"}, {"text": "Take a shot"}], "playlist": {"shuffle": false, "random": true, "repeat": true}, "remake_placeholders": ["Remove the shots", "Add more head moves", "Add elbow moves"]}
+    },
+    {
+      "example_prompt": "language_practice", "weight": 4,
+      "prompts": ["Help me practice everyday Spanish: say a short English phrase, give me time to answer, then say it in Spanish.", "german phrases for travel", "practice french greetings", "japanese basics for a trip"],
+      "document": {"title": "Everyday Spanish", "description": "Say each phrase in Spanish before the answer.", "step_kind": "timed", "steps": [{"text": "Good morning", "seconds": 8, "answer": "Buenos días"}, {"text": "Where is the train station?", "seconds": 10, "answer": "¿Dónde está la estación de tren?"}, {"text": "How much does it cost?", "seconds": 8, "answer": "¿Cuánto cuesta?"}, {"text": "I would like a coffee, please", "seconds": 10, "answer": "Quisiera un café, por favor"}, {"text": "Thank you very much", "seconds": 6, "answer": "Muchas gracias"}, {"text": "Can you help me?", "seconds": 8, "answer": "¿Me puede ayudar?"}, {"text": "I don't understand", "seconds": 8, "answer": "No entiendo"}, {"text": "See you tomorrow", "seconds": 8, "answer": "Hasta mañana"}], "playlist": {"shuffle": true, "random": false, "repeat": false}, "remake_placeholders": ["Add phrases for a restaurant", "Give me more time to answer", "Make it harder"]}
+    },
+    {
+      "example_prompt": "trigonometry_questions", "weight": 2,
+      "prompts": ["Ask me trigonometry questions for a high school exam, one at a time in a random order: sine, cosine and tangent of common angles, and simple identities. Give me 20 seconds, then tell me the answer.", "quiz me on the periodic table", "times tables quiz for my kid"],
+      "document": {"title": "Trigonometry drill", "description": "Common angles and identities, 20 seconds each.", "step_kind": "timed", "steps": [{"text": "Sine of 30 degrees?", "seconds": 20, "answer": "One half"}, {"text": "Cosine of 60 degrees?", "seconds": 20, "answer": "One half"}, {"text": "Tangent of 45 degrees?", "seconds": 20, "answer": "One"}, {"text": "Sine squared plus cosine squared?", "seconds": 20, "answer": "One"}, {"text": "Cosine of 0 degrees?", "seconds": 20, "answer": "One"}, {"text": "Sine of 90 degrees?", "seconds": 20, "answer": "One"}, {"text": "Tangent of 0 degrees?", "seconds": 20, "answer": "Zero"}], "playlist": {"shuffle": true, "random": false, "repeat": false}, "remake_placeholders": ["Add radians", "Give me 30 seconds", "Add harder identities"]}
+    },
+    {
+      "example_prompt": null, "weight": 3,
+      "prompts": ["5 minute breathing exercise to calm down", "box breathing for anxiety", "short meditation before a meeting"],
+      "document": {"title": "Box breathing", "description": "Four slow rounds to calm down.", "step_kind": "timed", "steps": [{"text": "Breathe in for four", "seconds": 4}, {"text": "Hold", "seconds": 4}, {"text": "Breathe out for four", "seconds": 4}, {"text": "Hold", "seconds": 4}, {"text": "Breathe in for four", "seconds": 4}, {"text": "Hold", "seconds": 4}, {"text": "Breathe out for four", "seconds": 4}, {"text": "Hold", "seconds": 4}, {"text": "Notice how you feel", "seconds": 30}], "playlist": {"shuffle": false, "random": false, "repeat": true}, "remake_placeholders": ["Make each count six", "Add a body scan", "Make it 10 minutes"]}
+    },
+    {
+      "example_prompt": null, "weight": 2,
+      "prompts": ["stretching routine after running", "post run stretch 8 minutes", "stretches for tight hips"],
+      "document": {"title": "After the run", "description": "Eight minutes of stretches for legs and hips.", "step_kind": "timed", "steps": [{"text": "Standing quad stretch, right", "seconds": 40}, {"text": "Standing quad stretch, left", "seconds": 40}, {"text": "Hamstring stretch, right", "seconds": 40}, {"text": "Hamstring stretch, left", "seconds": 40}, {"text": "Calf stretch against a wall", "seconds": 60}, {"text": "Pigeon pose, right", "seconds": 60}, {"text": "Pigeon pose, left", "seconds": 60}, {"text": "Butterfly stretch", "seconds": 60}, {"text": "Lie back and breathe", "seconds": 60}], "playlist": {"shuffle": false, "random": false, "repeat": false}, "remake_placeholders": ["Add a back stretch", "Hold each one longer", "Make it 5 minutes"]}
+    },
+    {
+      "example_prompt": null, "weight": 2,
+      "prompts": ["pomodoro study timer", "25 minute focus blocks with breaks", "study session with short breaks"],
+      "document": {"title": "Focus blocks", "description": "Work, then short breaks.", "step_kind": "timed", "steps": [{"text": "Focus on one task", "seconds": 1500}, {"text": "Short break. Stand up and stretch", "seconds": 300}, {"text": "Focus on one task", "seconds": 1500}, {"text": "Short break. Drink some water", "seconds": 300}], "playlist": {"shuffle": false, "random": false, "repeat": true}, "remake_placeholders": ["Make the breaks longer", "Use 50 minute blocks", "Add a long break"]}
+    },
+    {
+      "example_prompt": null, "weight": 2,
+      "prompts": ["warm up for 5k run", "dynamic warm up before football", "warm up before climbing"],
+      "document": {"title": "Run warm up", "description": "Five minutes to get moving.", "step_kind": "counted", "steps": [{"text": "Leg swings, each leg", "reps": 10}, {"text": "High knees", "reps": 20}, {"text": "Butt kicks", "reps": 20}, {"text": "Walking lunges", "reps": 10}, {"text": "Hip circles, each way", "reps": 8}, {"text": "Strides", "reps": 4}], "playlist": {"shuffle": false, "random": false, "repeat": false}, "remake_placeholders": ["Add ankle mobility", "Make it shorter", "Add arm swings"]}
+    },
+    {
+      "example_prompt": null, "weight": 1,
+      "prompts": ["charades ideas for a family night", "party game prompts", "acting game for kids birthday"],
+      "document": {"title": "Charades night", "description": "Act it out, no talking.", "step_kind": "unmeasured", "steps": [{"text": "Brushing your teeth"}, {"text": "A cat chasing a laser"}, {"text": "Riding a bike uphill"}, {"text": "Making pancakes"}, {"text": "A robot dancing"}, {"text": "Walking a big dog"}, {"text": "Opening a stuck jar"}, {"text": "Surfing a wave"}], "playlist": {"shuffle": false, "random": true, "repeat": true}, "remake_placeholders": ["Add movie titles", "Make them harder", "Make them for small kids"]}
+    }
+  ],
+  "remake_prompts": ["Make every step 30 seconds longer", "Make it shorter", "Make it harder", "Add a cool down at the end", "Add five more steps", "Make it easier for a beginner", "Turn on repeat", "Shuffle the steps", "Translate it to German", "Add a warm up"],
+  "new_artifact_remakes": 0.08,
+  "manual_edit_titles": ["{title} (mine)", "{title}, short", "My {title}", "{title} v2"],
+  "feature_requests": [
+    "Please add a dark theme with higher contrast, the cyberpunk one is hard to read outside.",
+    "Could the coach count down the last 5 seconds of a timed step?",
+    "I'd love to share an artifact with a friend by link.",
+    "Background music during workouts would be great.",
+    "Let me set different rest times between steps.",
+    "Can you add a weekly summary of my sessions?",
+    "An Apple Watch app so I can control the player from my wrist.",
+    "Please let me reorder steps by dragging them.",
+    "Add more voices, especially a calm one for yoga.",
+    "Offline mode for when I'm at the gym with no signal.",
+    "Can the coach say my name sometimes? Would be motivating.",
+    "Allow uploading my own audio for a step.",
+    "Reminders to practice every day at a time I pick.",
+    "I want to see how many minutes I trained this month.",
+    "Please support counting reps by voice, saying the numbers out loud.",
+    "Let me duplicate an artifact before remaking it.",
+    "Spanish interface please!",
+    "A slower speaking speed option for language drills.",
+    "Folders or tags for my artifacts, the list is getting long.",
+    "Could the player keep the screen on while playing?",
+    "Import a workout from a text file.",
+    "Make the remake box remember my last request."
+  ],
+  "contact_messages": [
+    "Hi, the coach stops talking when my phone screen locks. Is that expected?",
+    "Love the app! How do I delete my account?",
+    "The microphone permission popup never shows on my iPad.",
+    "Are you planning a paid plan? I'd pay for more voices.",
+    "My yoga flow was remade into something completely different, can I get the old one back?",
+    "Hello, I'm a PE teacher and would like to use this with my class. Any tips?",
+    "The voice commands don't work in Firefox.",
+    "Is my data shared with anyone?",
+    "Hi! Just wanted to say the Twister one made our party.",
+    "I can't log in with my name anymore, it says it's taken.",
+    "The language drills are great, could you add Italian voices?",
+    "Something went wrong when I asked for a 30 minute workout, it failed twice.",
+    "How do I turn off the AI reading my other artifacts?"
+  ],
+  "contact_senders": [
+    {"name": "Laura P.", "email": "laura.p@example.com"},
+    {"name": "Coach Mike", "email": "mike.coach@example.org"},
+    {"name": "Jenny", "email": "jenny.w@example.net"},
+    {"name": "R. Okafor", "email": "rokafor@example.com"},
+    {"name": "Sam", "email": "sam.t@example.org"},
+    {"name": null, "email": "hello.from.anon@example.com"},
+    {"name": "Teacher Ana", "email": "ana.pe@example.edu"}
+  ],
+  "client_errors": [
+    {"code": "network_error", "message": "Failed to fetch"},
+    {"code": "artifact_save_failed", "message": "The artifact could not be saved. Try again."},
+    {"code": "speech_load_failed", "message": "The coach audio did not load."}
+  ]
+}

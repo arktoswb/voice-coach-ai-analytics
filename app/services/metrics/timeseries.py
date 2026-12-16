@@ -8,6 +8,13 @@ comes later such as Historic Data, at the bucket of the entity's last entry,
 whatever the filters keep, so the buckets not filled yet do not show as zero.
 days counts back from the end.
 
+partial says the last bucket is not over: the data runs only into part of
+it, such as today, or the current week, so its value is not comparable with
+the others yet. A series that ends now always has one. Data that ends at its
+last entry comes in whole days, such as Historic Data's frozen days, so its
+last bucket is partial only when the last entry's day does not end it, as a
+week before its Sunday.
+
 Each line takes the entries that match its filters and computes, for each
 bucket, one aggregate of them:
 
@@ -199,9 +206,13 @@ def create_series(
         # leave out the last days, where a zero is real.
         times = [t for e in entries if (t := entry_time(e, time_field)) is not None]
         if not times:
-            return {"buckets": [], "lines": []}
+            return {"buckets": [], "partial": False, "lines": []}
         end = max(times)
     last = buckets.index(end)
+    covered = end
+    if buckets.end_at_last_entry:
+        covered = datetime.combine(end.date(), datetime.min.time(), end.tzinfo)
+        covered += timedelta(days=1)
     first = buckets.window_start(end)
     if first is None:
         first = min((buckets.index(t) for t, _ in timed), default=last)
@@ -223,6 +234,7 @@ def create_series(
         lines.extend(_line(timed, line, params, first, last))
     return {
         "buckets": [buckets.start(i).isoformat() for i in range(first, last + 1)],
+        "partial": buckets.start(last + 1) > covered,
         "lines": lines,
     }
 
