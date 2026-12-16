@@ -14,11 +14,13 @@ export type GraphData = {
   // waiting: asked, no line yet. loading: some lines drawn. done: all.
   status: "waiting" | "loading" | "done";
   buckets: string[];
+  // The last bucket is not over yet, such as today or this week.
+  partial: boolean;
   lines: GraphLine[];
   errors: { line: string; detail: string }[];
 };
 
-const WAITING: GraphData = { status: "waiting", buckets: [], lines: [], errors: [] };
+const WAITING: GraphData = { status: "waiting", buckets: [], partial: false, lines: [], errors: [] };
 
 function lineKey(label: string, line: DrawnLine): string {
   return JSON.stringify([label, line.slice_kind, line.slice]);
@@ -130,6 +132,7 @@ export function useSeriesStream(
           ...graph,
           status: "loading",
           buckets: message.buckets,
+          partial: message.partial,
           lines: [
             ...graph.lines,
             ...message.lines.map((line) => ({ ...line, key: lineKey(message.line, line) })),

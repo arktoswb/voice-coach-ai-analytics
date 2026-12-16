@@ -61,6 +61,13 @@ export function formatNumber(value: number): string {
   return new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(value);
 }
 
+const MILLISECONDS_PER_SECOND = 1000;
+
+// A value of a field in milliseconds, such as a latency, in seconds.
+export function formatMilliseconds(ms: number): string {
+  return `${formatNumber(ms / MILLISECONDS_PER_SECOND)} s`;
+}
+
 export function formatPercent(value: number): string {
   return new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 1 }).format(
     value,

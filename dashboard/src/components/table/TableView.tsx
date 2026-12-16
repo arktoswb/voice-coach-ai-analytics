@@ -11,7 +11,7 @@ import {
   type TableResponse,
   type TableView as View,
 } from "@/lib/api";
-import { formatTime, formatValue } from "@/lib/format";
+import { formatMilliseconds, formatTime, formatValue } from "@/lib/format";
 import { useBackend } from "@/lib/useBackend";
 import { useFeed } from "@/lib/useFeed";
 import { usePost } from "@/lib/usePost";
@@ -39,6 +39,8 @@ const METRIC_PARTS: Part[] = [
   { name: "max", description: "The greatest in the row." },
   { name: "sum", description: "The sum in the row." },
   { name: "n", description: "How many of the row's entries have a value." },
+  { name: "median", description: "The median in the row: half the values are below it." },
+  { name: "p95", description: "The 95th percentile in the row: 95% of the values are below it." },
 ];
 // A "since" condition on a time, as the time filters write it:
 // created_at:range:(2026-12-09T15:40): has the time 2026-12-09T15:40.
@@ -150,6 +152,28 @@ export function TableView({ dashboard, view }: { dashboard: Dashboard; view: Vie
     const name = field.slice(field.lastIndexOf("/") + 1);
     const part = [...METRIC_PARTS, ...TIME_PARTS].find((p) => p.name === name);
     return part ? [descriptions[base], part.description].filter(Boolean).join(" ") : undefined;
+  };
+  // A column of a field in milliseconds, or of its mean, min, max or sum,
+  // shows seconds. Its n counts entries.
+  const splitPart = (field: string) => {
+    const slash = field.lastIndexOf("/");
+    const part = METRIC_PARTS.find((p) => p.name === field.slice(slash + 1));
+    return part && slash > 0 ? { base: field.slice(0, slash), part: part.name } : { base: field, part: null };
+  };
+  const inMilliseconds = (field: string) => {
+    const { base, part } = splitPart(field);
+    return schema?.units[base] === "ms" && part !== "n";
+  };
+  // The header of a column: the field, named in seconds when its cells
+  // show seconds, such as latency_s for latency_ms. Only the header: the
+  // field keeps its name everywhere else, such as in the URL and the CSV.
+  const headerOf = (field: string) => {
+    if (!inMilliseconds(field)) {
+      return field;
+    }
+    const { base, part } = splitPart(field);
+    const named = base.endsWith("_ms") ? `${base.slice(0, -"_ms".length)}_s` : `${base}/s`;
+    return part ? `${named}/${part}` : named;
   };
   const describe = (field: string) => {
     const metadata = schema?.fields.metadata.find((f) => f.field === field);
@@ -284,7 +308,7 @@ export function TableView({ dashboard, view }: { dashboard: Dashboard; view: Vie
                           title={describeColumn(column.field) ?? "Details"}
                           className={`flex items-end gap-1 rounded px-0.5 text-left text-[11px] leading-tight font-medium whitespace-pre-wrap hover:bg-blue-100 ${filtered(column.field, state.filters) ? "text-blue-700" : ""}`}
                         >
-                          {column.field.replaceAll("/", "/\n")}
+                          {headerOf(column.field).replaceAll("/", "/\n")}
                           {data.sort_by === column.field &&
                             (data.sort_order === "desc" ? <ChevronDown size={12} /> : <ChevronUp size={12} />)}
                         </button>
@@ -316,7 +340,7 @@ export function TableView({ dashboard, view }: { dashboard: Dashboard; view: Vie
                                   className="h-full w-full p-2 hover:bg-blue-50"
                                   title="Details"
                                 >
-                                  <CellValue cell={cell} timestamp={column.unit === "timestamp"} />
+                                  <CellValue cell={cell} timestamp={column.unit === "timestamp"} milliseconds={inMilliseconds(column.field)} />
                                 </button>
                               ) : null}
                             </td>
@@ -429,8 +453,13 @@ export function Loading() {
 
 // A cell of a summary: the value, the same in all entries or a metric's
 // mean, with the range below when the entries differ.
-function CellValue({ cell, timestamp }: { cell: Cell; timestamp: boolean }) {
-  const show = (value: unknown) => (timestamp && typeof value === "string" ? formatTime(value) : formatValue(value));
+function CellValue({ cell, timestamp, milliseconds }: { cell: Cell; timestamp: boolean; milliseconds: boolean }) {
+  const show = (value: unknown) =>
+    timestamp && typeof value === "string"
+      ? formatTime(value)
+      : milliseconds && typeof value === "number"
+        ? formatMilliseconds(value)
+        : formatValue(value);
   const ranged = cell.min !== undefined && cell.max !== undefined && cell.min !== cell.max;
   return (
     <div className="flex flex-col items-center">

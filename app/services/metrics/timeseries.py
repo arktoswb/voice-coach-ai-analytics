@@ -8,6 +8,13 @@ comes later such as Historic Data, at the bucket of the entity's last entry,
 whatever the filters keep, so the buckets not filled yet do not show as zero.
 days counts back from the end.
 
+partial says the last bucket is not over: the data runs only into part of
+it, such as today, or the current week, so its value is not comparable with
+the others yet. A series that ends now always has one. Data that ends at its
+last entry comes in whole days, such as Historic Data's frozen days, so its
+last bucket is partial only when the last entry's day does not end it, as a
+week before its Sunday.
+
 Each line takes the entries that match its filters and computes, for each
 bucket, one aggregate of them:
 
@@ -41,6 +48,7 @@ from enum import StrEnum
 from typing import Any
 
 from app.core.config import DISTINCT_AGGREGATES, Aggregate
+from app.services.metrics.aggregate import percentile
 from app.services.metrics.conditions import keep, parse
 from app.services.metrics.entry import Entry, text
 
@@ -169,16 +177,6 @@ def _value(entries: list[Entry], previous: list[Entry], line: Line) -> float | N
     return min(numbers) if line.aggregate is Aggregate.MIN else max(numbers)
 
 
-def percentile(numbers: list[float], which: float) -> float:
-    """The percentile of the numbers, which must not be empty, interpolated
-    between the two nearest ranks: 0 is the least, 100 the greatest."""
-    ordered = sorted(numbers)
-    rank = (len(ordered) - 1) * which / 100
-    low = int(rank)
-    high = min(low + 1, len(ordered) - 1)
-    return ordered[low] + (ordered[high] - ordered[low]) * (rank - low)
-
-
 def create_series(
     entries: Sequence[Entry],
     params: SeriesParams,
@@ -199,9 +197,13 @@ def create_series(
         # leave out the last days, where a zero is real.
         times = [t for e in entries if (t := entry_time(e, time_field)) is not None]
         if not times:
-            return {"buckets": [], "lines": []}
+            return {"buckets": [], "partial": False, "lines": []}
         end = max(times)
     last = buckets.index(end)
+    covered = end
+    if buckets.end_at_last_entry:
+        covered = datetime.combine(end.date(), datetime.min.time(), end.tzinfo)
+        covered += timedelta(days=1)
     first = buckets.window_start(end)
     if first is None:
         first = min((buckets.index(t) for t, _ in timed), default=last)
@@ -223,6 +225,7 @@ def create_series(
         lines.extend(_line(timed, line, params, first, last))
     return {
         "buckets": [buckets.start(i).isoformat() for i in range(first, last + 1)],
+        "partial": buckets.start(last + 1) > covered,
         "lines": lines,
     }
 

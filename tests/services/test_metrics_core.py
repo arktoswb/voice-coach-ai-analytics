@@ -16,6 +16,7 @@ from app.core.config import (
 from app.services.metrics.aggregate import (
     SIZE_COUNT,
     SIZE_DISTINCT,
+    percentile,
     slice_options,
     summarize,
 )
@@ -28,7 +29,6 @@ from app.services.metrics.timeseries import (
     Line,
     SeriesParams,
     create_series,
-    percentile,
 )
 
 # A Monday.
@@ -180,6 +180,8 @@ def test_table_slices_into_rows_and_sums_them_up() -> None:
         "max": 300,
         "sum": 400,
         "n": 2,
+        "median": 200,
+        "p95": 290,
     }
     # One remake call has no latency: the subset that has it counts.
     assert rows["remake"]["latency"]["n"] == 1
@@ -264,6 +266,7 @@ def test_a_column_may_be_a_part_of_a_field() -> None:
                 "latency/max",
                 "latency/sum",
                 "latency/n",
+                "latency/median",
                 "time/min",
                 "latency/x",
             ],
@@ -278,6 +281,7 @@ def test_a_column_may_be_a_part_of_a_field() -> None:
     assert cells["latency/max"] == {"value": 50}
     assert cells["latency/sum"] == {"value": 50}
     assert cells["latency/n"] == {"value": 1}
+    assert cells["latency/median"] == {"value": 50}
     assert cells["time/min"] == {"value": (NOW - timedelta(days=1)).isoformat()}
     assert cells["latency/x"] is None
     units = {c["field"]: c["unit"] for c in table.columns}
@@ -289,6 +293,7 @@ def test_a_column_may_be_a_part_of_a_field() -> None:
         "latency/max",
         "latency/sum",
         "latency/n",
+        "latency/median",
         "time/min",
         "latency/x",
     ]
@@ -442,7 +447,27 @@ def test_series_can_end_at_the_last_entry_instead_of_now() -> None:
     assert answer["buckets"][-1] == NOW.replace(hour=0).isoformat()
     assert answer["lines"][0]["values"] == [0, 1, 2, 1]
     empty = create_series([], params, "time", None)
-    assert empty == {"buckets": [], "lines": []}
+    assert empty == {"buckets": [], "partial": False, "lines": []}
+
+
+def test_the_last_bucket_is_partial_until_it_is_over() -> None:
+    # A series that ends now is in the middle of its last bucket.
+    assert series([Line("Calls", Aggregate.COUNT)])["partial"] is True
+    # Data that ends at its last entry comes in whole days: a day is over,
+    # a week is not before the day that ends it.
+    week = 7 * DAY
+    sunday = NOW + timedelta(days=(6 - NOW.weekday()))
+    for seconds, last, partial in (
+        (DAY, NOW, False),
+        (week, NOW, True),
+        (week, sunday, False),
+    ):
+        params = SeriesParams(
+            buckets=Buckets(ORIGIN, seconds, last + timedelta(days=7), 14, 100, True),
+            lines=[Line("Calls", Aggregate.COUNT)],
+        )
+        entries = [*ENTRIES, call("5", "create", last)]
+        assert create_series(entries, params, "time", None)["partial"] is partial
 
 
 def test_a_filter_does_not_move_the_end_at_the_last_entry() -> None:
@@ -606,8 +631,14 @@ def test_series_refuses_a_line_without_its_field() -> None:
 @pytest.mark.parametrize(
     ("absent", "expected"),
     [
-        (AbsentMetrics.NULLIFY, {"value": 1.5, "min": 0.0, "max": 4.0, "n": 4}),
-        (AbsentMetrics.ACCEPT_SUBSET, {"value": 3.0, "min": 2.0, "max": 4.0, "n": 2}),
+        (
+            AbsentMetrics.NULLIFY,
+            {"value": 1.5, "min": 0.0, "max": 4.0, "n": 4, "median": 1.0, "p95": 3.7},
+        ),
+        (
+            AbsentMetrics.ACCEPT_SUBSET,
+            {"value": 3.0, "min": 2.0, "max": 4.0, "n": 2, "median": 3.0, "p95": 3.9},
+        ),
         (AbsentMetrics.ALL_OR_NOTHING, None),
     ],
 )
@@ -622,7 +653,15 @@ def test_a_metric_some_entries_lack(
     ]
     metrics = summarize(entries, {}, absent, None, 6).metrics
     # A metric every entry has is the same under each policy.
-    assert metrics["all"] == {"value": 1.0, "min": 1.0, "max": 1.0, "sum": 4.0, "n": 4}
+    assert metrics["all"] == {
+        "value": 1.0,
+        "min": 1.0,
+        "max": 1.0,
+        "sum": 4.0,
+        "n": 4,
+        "median": 1.0,
+        "p95": 1.0,
+    }
     if expected is None:
         assert "x" not in metrics
     else:
