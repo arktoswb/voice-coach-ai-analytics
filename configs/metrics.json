@@ -1,0 +1,79 @@
+{
+  "description": "The metrics behind the dashboard views. Each entity here has a loader in app/services/metrics/loaders/ that turns the analytics DB's rows into entries: metadata to filter, slice and group by, metrics to aggregate, and details shown only when one entry is opened. Built for small data: every request works on all of an entity's entries in memory, so views slow down once an entity holds thousands of entries. By entity: time_field places an entry in time, distinct_field is the field whose distinct values are counted, such as users, detail_fields are shown only when an entry is opened, and series_end is where its time series end: now, where an empty bucket is a true zero, or last_entry, for data that comes later, such as Historic Data whose days are frozen only once over. round_precision: decimals kept in aggregated numbers. user_prefix: the prefix of the fields that describe an entry's user while the user exists, such as user/name.",
+  "round_precision": 2,
+  "user_prefix": "user",
+  "cache": {
+    "description": "Each entity's entries are kept in memory whole, and the answers computed from them up to a size, until the next pull that changes the analytics data. max_megabytes: the most the kept answers may take together, measured as their JSON; Python holds them in a few times more memory. When over, the least recently used answers go first; an answer bigger than all of it is not kept. 0 keeps none.",
+    "max_megabytes": 256
+  },
+  "logs_page": {
+    "description": "How many entries, or groups of entries, one logs answer holds: default when the request gives none, and the most it may ask for.",
+    "default": 50,
+    "max": 500
+  },
+  "time_series": {
+    "description": "Time buckets start at bucket_origin plus a whole number of buckets, in UTC; the origin is a Monday, so weeks start on Monday. max_buckets: the most buckets one series has; older ones are left out. A line sliced by a field shows its max_slices most frequent values, and the rest summed up as other_slice. missing_slice names the entries without a value.",
+    "bucket_origin": "1970-01-05T00:00:00+00:00",
+    "max_buckets": 1000,
+    "max_slices": 8,
+    "other_slice": "other",
+    "missing_slice": "none"
+  },
+  "entities": {
+    "users": {
+      "description": "One entry per user: settings, totals of artifacts, coach sessions, telemetry and agent calls, and lifespan in days and hours, from signup to the latest telemetry event.",
+      "time_field": "created_at",
+      "distinct_field": "user_id",
+      "series_end": "now",
+      "detail_fields": []
+    },
+    "telemetry_events": {
+      "description": "One entry per telemetry event, with its client system, states and event data flattened into fields, and its user's settings and how long after the user's signup it came, in days and hours.",
+      "time_field": "time_server",
+      "distinct_field": "user_id",
+      "series_end": "now",
+      "detail_fields": []
+    },
+    "agent_calls": {
+      "description": "One entry per agent call. Its input, model input and output are details. run_id ties an experiment's control call to its variant calls.",
+      "time_field": "created_at",
+      "distinct_field": "user_id",
+      "series_end": "now",
+      "detail_fields": ["input", "model_input", "output"]
+    },
+    "feature_requests": {
+      "description": "One entry per feature request, with its user's name while the user exists.",
+      "time_field": "created_at",
+      "distinct_field": "user_id",
+      "series_end": "now",
+      "detail_fields": []
+    },
+    "contact_messages": {
+      "description": "One entry per contact message, with its user's name while the user exists.",
+      "time_field": "created_at",
+      "distinct_field": "user_id",
+      "series_end": "now",
+      "detail_fields": []
+    },
+    "historic": {
+      "description": "Historic Data: one entry per frozen day, metric of configs/historic.json and group, with its count. A grouped metric's group is in the field its group_by names, such as agent.",
+      "time_field": "day",
+      "distinct_field": null,
+      "series_end": "last_entry",
+      "detail_fields": []
+    }
+  },
+  "telemetry_events": {
+    "description": "flatten: each JSON field of an event becomes one entry field per key, named prefix/key, such as data/artifact_id. Numbers become metrics, other values metadata.",
+    "flatten": {
+      "client_system": "client",
+      "state_before": "before",
+      "state_after": "after",
+      "event_data": "data"
+    }
+  },
+  "agent_calls": {
+    "description": "succeeded_status: the status of a call that succeeded. Each entry has the metric failed, 1 for any other status and 0 for this one, so its mean is the failure rate.",
+    "succeeded_status": "succeeded"
+  }
+}

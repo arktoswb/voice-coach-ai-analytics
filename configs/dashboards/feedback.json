@@ -1,0 +1,27 @@
+{
+  "id": "feedback",
+  "title": "Feedback",
+  "description": "What users write to the team.",
+  "views": [
+    {
+      "id": "feature-requests",
+      "title": "Feature requests",
+      "description": "Feature requests users sent.",
+      "type": "logs",
+      "entity": "feature_requests",
+      "filters": [],
+      "groups": [],
+      "columns": ["created_at", "user/name", "user_id", "message"]
+    },
+    {
+      "id": "contact-messages",
+      "title": "Contact messages",
+      "description": "Contact messages, before or after login.",
+      "type": "logs",
+      "entity": "contact_messages",
+      "filters": [],
+      "groups": [],
+      "columns": ["created_at", "name", "email", "user/name", "user_id", "message"]
+    }
+  ]
+}

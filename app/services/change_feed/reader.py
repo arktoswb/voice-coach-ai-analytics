@@ -15,6 +15,7 @@ depend on it running.
 import asyncio
 import logging
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime
 
@@ -39,8 +40,13 @@ class PullStopped(Exception):
 class PullResult:
     started_at: datetime
     finished_at: datetime | None = None
-    # Changes applied, telemetry events included.
+    # Changes applied, telemetry events included: how far the checkpoint
+    # moved.
     applied: int = 0
+    # Of those, the changes that changed the analytics data: not an event
+    # already stored, an upsert of the same values or a delete of a missing
+    # row.
+    changed: int = 0
     rebuilt: bool = False
     frozen_days: list[date] = field(default_factory=list)
     last_sequence: int | None = None
@@ -54,8 +60,12 @@ class Reader:
         config: AppConfig,
         session_factory: sessionmaker[Session],
         source: SourceService,
+        on_change: Callable[[], None] | None = None,
     ) -> None:
         self._config = config
+        # Called after a pull that changed the analytics data, even one that
+        # failed after applying some changes.
+        self._on_change = on_change
         self._session_factory = session_factory
         self._source = source
         self._lock = threading.Lock()
@@ -90,6 +100,9 @@ class Reader:
                 logger.exception("Pulling the change feed failed")
             result.finished_at = utc_now()
             self.last_result = result
+            changed = result.changed or result.rebuilt or result.frozen_days
+            if changed and self._on_change is not None:
+                self._on_change()
             return result
 
     def _pull(self, db: Session, result: PullResult) -> None:
@@ -109,13 +122,15 @@ class Reader:
                 state = self._rebuild(db, result)
                 continue
             new = [c for c in page.changes if c.sequence > state.last_sequence]
+            changed = 0
             for change in sorted(new, key=lambda c: c.sequence):
-                apply_change(db, config, change, state.snapshot_through)
+                changed += apply_change(db, config, change, state.snapshot_through)
             if new:
                 state.last_sequence = max(c.sequence for c in new)
                 state.updated_at = utc_now()
             db.commit()
             result.applied += len(new)
+            result.changed += changed
             result.last_sequence = state.last_sequence
             self._acknowledge(state.last_sequence)
             if not page.has_more:

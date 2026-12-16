@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import AppConfig
 from app.services.change_feed.reader import Reader
+from app.services.metrics.store import MetricsStore
 from app.services.source_service.client import SourceService
 
 
@@ -46,3 +47,12 @@ def get_reader(request: Request) -> Reader:
 
 
 ReaderDep = Annotated[Reader, Depends(get_reader)]
+
+
+def get_metrics_store(request: Request) -> MetricsStore:
+    """Entries and answers kept in memory until the next ingest."""
+    store: MetricsStore = request.app.state.metrics_store
+    return store
+
+
+MetricsStoreDep = Annotated[MetricsStore, Depends(get_metrics_store)]

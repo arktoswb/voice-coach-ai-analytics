@@ -18,11 +18,15 @@
         "Repo scaffold: FastAPI backend with a typed config loader, its own SQLite DB with Alembic migrations, a Next.js dashboard, CI.",
         "Configs for the service URL, the analytics key, the refresh interval and the dashboard list.",
         "GET /health, GET /status (the service's reachability, key set, feed checkpoint, last pull), GET /dashboards.",
-        "Dashboard menu from configs/dashboards.json: Feedback, Users and AI agent calls, each with its timeseries, table and logs views.",
+        "Dashboard menu from configs/dashboards/, one file per dashboard in the order of menu.json: Feedback, Users and AI agent calls, each with its timeseries, table and logs views.",
         "make install and make dev: install everything, run the backend and the dashboard together.",
         "Feed reader: the analytics data the dashboard views use, with telemetry events, filled from the change feed every refresh interval or on POST /feed/pull, idempotent, rebuilt from the snapshot on a new DB or a gap.",
         "configs/entities.json: the fields stored for each entity, opt-in; the feed's session_logs named coach_session_logs here, apart from telemetry sessions; what a user delete does to the rows that name the user.",
-        "Historic Data: anonymous counts per day from configs/historic.json, frozen so they survive deletions, grouped only by fields declared groupable."
+        "Historic Data: anonymous counts per day from configs/historic.json, frozen so they survive deletions, grouped only by fields declared groupable.",
+        "Metrics core rewritten from Near AI's metrics_core (MIT), with loaders for users, telemetry events, agent calls, feedback and Historic Data, built for small data.",
+        "Per entity under /analytics/<entity>/: table, table CSV, schema, slices (what a viewer may slice by), logs, log entry and time series. Answers kept in memory up to a size until a pull changes the data.",
+        "Dashboard views name their entity, columns, slices or groups and default filters; timeseries views their graphs and lines, a line with the parameters a viewer may change, served by POST /dashboards/<d>/views/<v>/series. A/B logs and A/B results of agent calls.",
+        "User lifespan (signup to latest event) in the users table, time since signup on telemetry events, and retention of users active 1 hour and 1 day after signup."
       ],
       "compatibility": "In development: no compatibility promised yet."
     }

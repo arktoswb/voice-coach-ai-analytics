@@ -71,16 +71,17 @@ def upsert(
     entity: str,
     entity_id: str,
     payload: dict[str, Any],
-) -> None:
-    """Add the row, or replace it."""
+) -> bool:
+    """Add the row, or replace it. Whether the data changed."""
     model = model_of(entity)
     values = row_values(config, entity, entity_id, payload)
     row = db.get(model, entity_id)
     if row is None:
         db.add(model(**values))
-        return
+        return True
     for name, value in values.items():
         setattr(row, name, value)
+    return db.is_modified(row)
 
 
 def store_event(
@@ -89,13 +90,16 @@ def store_event(
     entity: str,
     entity_id: str,
     payload: dict[str, Any],
-) -> None:
-    """Store an event unless one with its id is stored: the first is kept."""
+) -> bool:
+    """Store an event unless one with its id is stored: the first is kept.
+    Whether it was stored."""
     model = model_of(entity)
     if has_snapshot(entity):
         raise ChangeError(f"{entity} {entity_id}: {entity} is not an event entity")
-    if db.get(model, entity_id) is None:
-        db.add(model(**row_values(config, entity, entity_id, payload)))
+    if db.get(model, entity_id) is not None:
+        return False
+    db.add(model(**row_values(config, entity, entity_id, payload)))
+    return True
 
 
 def _as_column_value(column: Column[Any], user_id: str) -> Any:
@@ -110,9 +114,11 @@ def _as_column_value(column: Column[Any], user_id: str) -> Any:
 
 def delete_user_rows(
     db: Session, config: AppConfig, user_id: str, events_only: bool = False
-) -> None:
+) -> bool:
     """Apply the user_delete rules to the rows that name the user. With
-    events_only, only to the entities without a snapshot."""
+    events_only, only to the entities without a snapshot. Whether a row
+    changed."""
+    changed = False
     for rule in config.entities.user_delete:
         if events_only and has_snapshot(rule.entity):
             continue
@@ -122,23 +128,34 @@ def delete_user_rows(
         if value is None:
             continue
         if rule.action is UserDeleteAction.DELETE:
-            db.execute(delete(model).where(column == value))
+            statement: Any = delete(model).where(column == value)
         else:
-            db.execute(update(model).where(column == value).values({rule.field: None}))
+            statement = update(model).where(column == value).values({rule.field: None})
+        changed |= _rows_hit(db.execute(statement)) > 0
+    return changed
 
 
-def remove(db: Session, config: AppConfig, entity: str, entity_id: str) -> None:
-    """Delete the row, and when it is a user, apply the user_delete rules."""
+def _rows_hit(result: Any) -> int:
+    """The rows a delete or update statement changed."""
+    return int(result.rowcount)
+
+
+def remove(db: Session, config: AppConfig, entity: str, entity_id: str) -> bool:
+    """Delete the row, and when it is a user, apply the user_delete rules.
+    Whether a row changed."""
     model: type[Base] = model_of(entity)
-    db.execute(delete(model).where(key_of(model) == entity_id))
+    changed = _rows_hit(db.execute(delete(model).where(key_of(model) == entity_id))) > 0
     if entity == config.entities.users:
-        delete_user_rows(db, config, entity_id)
+        changed |= delete_user_rows(db, config, entity_id)
+    return changed
 
 
 def apply_change(
     db: Session, config: AppConfig, change: Change, snapshot_through: int
-) -> None:
-    """Apply one change of the feed. Upserts and deletes at or below
+) -> bool:
+    """Apply one change of the feed, and say whether the data changed: an
+    event already stored, an upsert of the values a row has, or a delete of
+    a missing row change nothing. Upserts and deletes at or below
     snapshot_through are already in the data the last rebuild wrote, and are
     skipped; a user delete among them still removes the user's events, which
     the snapshot does not hold."""
@@ -152,20 +169,18 @@ def apply_change(
     if operation is Operation.TELEMETRY_EVENT:
         if change.payload is None:
             raise ChangeError(f"{where}: an event without a payload")
-        store_event(db, config, entity, change.entity_id, change.payload)
-        return
+        return store_event(db, config, entity, change.entity_id, change.payload)
     if not has_snapshot(entity):
         raise ChangeError(f"{where}: {entity} only has events")
     if change.sequence <= snapshot_through:
         if operation is Operation.DELETE and entity == config.entities.users:
-            delete_user_rows(db, config, change.entity_id, events_only=True)
-        return
+            return delete_user_rows(db, config, change.entity_id, events_only=True)
+        return False
     if operation is Operation.DELETE:
-        remove(db, config, entity, change.entity_id)
-        return
+        return remove(db, config, entity, change.entity_id)
     if change.payload is None:
         raise ChangeError(f"{where}: an upsert without a payload")
-    upsert(db, config, entity, change.entity_id, change.payload)
+    return upsert(db, config, entity, change.entity_id, change.payload)
 
 
 def user_ids_with_times(db: Session, config: AppConfig) -> dict[str, datetime]:

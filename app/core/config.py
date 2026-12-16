@@ -10,15 +10,16 @@ app.core.deps), never by reading files itself.
 import json
 import logging
 import re
-from datetime import date
+from datetime import date, datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
-from typing import Any, Self
+from typing import Annotated, Any, Literal, Self
 
 from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    FiniteFloat,
     SecretStr,
     ValidationError,
     model_validator,
@@ -359,7 +360,145 @@ class HistoricConfig(_Model):
         return self
 
 
-# configs/dashboards.json
+# configs/metrics.json
+
+
+class AbsentMetrics(StrEnum):
+    """What a table row does with a metric some of its entries lack."""
+
+    # Count it as 0, for metrics not recorded when 0.
+    NULLIFY = "nullify"
+    # Use the entries that have it.
+    ACCEPT_SUBSET = "accept_subset"
+    # Leave the metric out of the row.
+    ALL_OR_NOTHING = "all_or_nothing"
+
+
+class SortOrder(StrEnum):
+    ASC = "asc"
+    DESC = "desc"
+
+
+class Aggregate(StrEnum):
+    """What a time series line computes for each bucket."""
+
+    COUNT = "count"
+    SUM = "sum"
+    MEAN = "mean"
+    MIN = "min"
+    MAX = "max"
+    PERCENTILE = "percentile"
+    # The share of the line's entries that match its match conditions.
+    SHARE = "share"
+    DISTINCT = "distinct"
+    RETURNING = "returning"
+    RETENTION = "retention"
+
+
+# The aggregates that count distinct values of their field. Without a field
+# they take their entity's distinct_field.
+DISTINCT_AGGREGATES = frozenset(
+    {Aggregate.DISTINCT, Aggregate.RETURNING, Aggregate.RETENTION}
+)
+
+
+class SeriesEnd(StrEnum):
+    """Where an entity's time series end."""
+
+    # At the bucket of now: a bucket without entries is a true zero.
+    NOW = "now"
+    # At the bucket of the last entry: later buckets have no data yet, such
+    # as Historic Data's days not frozen yet.
+    LAST_ENTRY = "last_entry"
+
+
+class MetricsEntity(_Model):
+    description: str
+    # The metadata field that places an entry in time.
+    time_field: str
+    # The field whose distinct values tables and lines count, such as users.
+    distinct_field: str | None
+    series_end: SeriesEnd
+    # Fields the loader puts in an entry's details, shown only when the entry
+    # is opened, never aggregated.
+    detail_fields: list[str]
+
+
+class LogsPage(_Model):
+    description: str
+    default: int = Field(ge=1)
+    max: int = Field(ge=1)
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if self.default > self.max:
+            raise ValueError("logs_page: default is more than max")
+        return self
+
+
+class Granularity(StrEnum):
+    """The size of a time series bucket, as graphs name it."""
+
+    DAY = "day"
+    WEEK = "week"
+
+    @property
+    def seconds(self) -> float:
+        return timedelta(**{f"{self.value}s": 1}).total_seconds()
+
+
+class TimeSeriesConfig(_Model):
+    description: str
+    # Buckets start at the origin plus a whole number of buckets, so a week
+    # starts on the origin's weekday.
+    bucket_origin: datetime
+    max_buckets: int = Field(ge=1)
+    max_slices: int = Field(ge=1)
+    other_slice: str
+    missing_slice: str
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if self.bucket_origin.tzinfo is None:
+            raise ValueError("bucket_origin needs a UTC offset")
+        return self
+
+
+class TelemetryEntries(_Model):
+    description: str
+    # By a JSON field of the event, the prefix of the entry fields it becomes.
+    flatten: dict[str, str]
+
+
+class AgentCallEntries(_Model):
+    description: str
+    # The status of a call that succeeded. Any other counts as failed.
+    succeeded_status: str
+
+
+class ResultCache(_Model):
+    description: str
+    # The most the kept answers may take together, measured as JSON.
+    max_megabytes: float = Field(ge=0)
+
+
+class MetricsConfig(_Model):
+    """configs/metrics.json"""
+
+    description: str
+    round_precision: int = Field(ge=0)
+    # The prefix of the fields that describe an entry's user, such as
+    # user/name.
+    user_prefix: str
+    cache: ResultCache
+    logs_page: LogsPage
+    time_series: TimeSeriesConfig
+    entities: dict[str, MetricsEntity]
+    telemetry_events: TelemetryEntries
+    agent_calls: AgentCallEntries
+
+
+# configs/dashboards/: menu.json, and one file per dashboard
 
 
 class ViewType(StrEnum):
@@ -378,17 +517,210 @@ def _check_unique(ids: list[str], what: str) -> None:
         raise ValueError(f"{what} ids must be unique")
 
 
-class DashboardView(_Model):
+class _ViewBase(_Model):
     id: str
     title: str
     description: str
-    type: ViewType
-    entities: list[str] = Field(min_length=1)
+    # The metrics entity the view reads, a key of entities in metrics.json.
+    entity: str
+    # Filters always applied, as conditions. A viewer adds their own.
+    filters: list[str] = []
 
     @model_validator(mode="after")
     def _check(self) -> Self:
         _check_id(self.id)
         return self
+
+
+class TableView(_ViewBase):
+    type: Literal[ViewType.TABLE]
+    # One row per value of these, as conditions. Empty: one row of all.
+    slices: list[str]
+    # The fields shown, in order. Empty: every field.
+    columns: list[str]
+    sort_by: str | None
+    sort_order: SortOrder
+    absent_metrics: AbsentMetrics
+
+
+class LogsView(_ViewBase):
+    type: Literal[ViewType.LOGS]
+    # Group the entries by these, as conditions. Empty: one by one.
+    groups: list[str]
+    # The fields shown for each entry, in order.
+    columns: list[str]
+
+
+# A parameter's name, and the parameter in a condition: {name}.
+PARAMETER_NAME = r"[a-z][a-z0-9_]*"
+PARAMETER = re.compile(r"\{(" + PARAMETER_NAME + r")\}")
+
+
+def parameters_in(text: str) -> set[str]:
+    """The names of the parameters a condition uses."""
+    return set(PARAMETER.findall(text))
+
+
+def split_outside_parentheses(text: str, separator: str) -> list[str]:
+    """Split on separator outside parentheses."""
+    parts: list[str] = []
+    current = ""
+    depth = 0
+    for char in text:
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth < 0:
+                raise ValueError(f"Unbalanced ) in {text!r}")
+        if char == separator and depth == 0:
+            parts.append(current)
+            current = ""
+        else:
+            current += char
+    if depth != 0:
+        raise ValueError(f"Unbalanced ( in {text!r}")
+    parts.append(current)
+    return parts
+
+
+class LineParameter(_Model):
+    """A value of a metric a viewer may change on the dashboard, such as a
+    threshold of latency_ms. The line's conditions on that metric use it as
+    {id}."""
+
+    id: str = Field(pattern=f"^{PARAMETER_NAME}$")
+    # The field the conditions that use the parameter are on.
+    metric: str
+    # The value until a viewer changes it.
+    value: FiniteFloat
+
+
+class SeriesLine(_Model):
+    label: str
+    aggregate: Aggregate
+    # The field aggregated. count takes none; distinct, returning and
+    # retention take the entity's distinct_field when none is given.
+    field: str | None = None
+    filters: list[str] = []
+    # One line per value of this field.
+    slice_field: str | None = None
+    # retention only: below this many distinct values in the bucket before,
+    # the line is null there, not a share of too few to mean anything.
+    min_previous: int | None = Field(default=None, ge=1)
+    # percentile only: which one, from 0 to 100, such as 50 for the median.
+    percentile: float | None = Field(default=None, ge=0, le=100)
+    # share only: the conditions an entry matches to count, of the line's
+    # entries.
+    match: list[str] = []
+    # Values of metrics a viewer may change, used in the line's conditions.
+    parameters: list[LineParameter] = []
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if self.aggregate is Aggregate.COUNT and self.field is not None:
+            raise ValueError(f"line {self.label}: count takes no field")
+        self._check_parameters()
+        share = self.aggregate is Aggregate.SHARE
+        if share != bool(self.match):
+            raise ValueError(f"line {self.label}: match goes with aggregate share")
+        if share and self.field is not None:
+            raise ValueError(f"line {self.label}: share takes no field")
+        percentile = self.aggregate is Aggregate.PERCENTILE
+        if percentile != (self.percentile is not None):
+            raise ValueError(
+                f"line {self.label}: percentile goes with aggregate percentile"
+            )
+        needs = {
+            Aggregate.SUM,
+            Aggregate.MEAN,
+            Aggregate.MIN,
+            Aggregate.MAX,
+            Aggregate.PERCENTILE,
+        }
+        if self.aggregate in needs and self.field is None:
+            raise ValueError(f"line {self.label}: {self.aggregate} needs a field")
+        retention = self.aggregate is Aggregate.RETENTION
+        if retention != (self.min_previous is not None):
+            raise ValueError(
+                f"line {self.label}: min_previous goes with aggregate retention"
+            )
+        return self
+
+    def _check_parameters(self) -> None:
+        where = f"line {self.label}"
+        _check_unique([p.id for p in self.parameters], f"{where}: parameter")
+        metrics = {p.id: p.metric for p in self.parameters}
+        used: set[str] = set()
+        # A text may hold several conditions joined by ";", each with its own
+        # field before its first ":".
+        conditions = [
+            part
+            for text in self.conditions()
+            for part in split_outside_parentheses(text, ";")
+        ]
+        for condition in conditions:
+            field = split_outside_parentheses(condition, ":")[0].strip()
+            for name in parameters_in(condition):
+                if name not in metrics:
+                    raise ValueError(f"{where}: no parameter {name}")
+                if metrics[name] != field:
+                    raise ValueError(
+                        f"{where}: parameter {name} is a value of "
+                        f"{metrics[name]}, not of {field}"
+                    )
+                used.add(name)
+        unused = set(metrics) - used
+        if unused:
+            raise ValueError(f"{where}: parameters {sorted(unused)} unused")
+
+    def defaults(self) -> dict[str, float]:
+        """The values of its parameters, until a viewer changes them."""
+        return {p.id: p.value for p in self.parameters}
+
+    def conditions(self) -> list[str]:
+        return [*self.filters, *self.match]
+
+
+class SeriesGraph(_Model):
+    id: str
+    title: str
+    description: str
+    granularity: Granularity
+    lines: list[SeriesLine] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        # A viewer's values of parameters come by graph id, then line label.
+        _check_unique([line.label for line in self.lines], f"graph {self.id}: line")
+        return self
+
+    def conditions(self) -> list[str]:
+        """Every condition of the graph's lines."""
+        return [text for line in self.lines for text in line.conditions()]
+
+
+class TimeseriesView(_ViewBase):
+    type: Literal[ViewType.TIMESERIES]
+    # How many days back from now the graphs start. None: from the first
+    # entry.
+    days: int | None = Field(ge=1)
+    graphs: list[SeriesGraph] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _check_graphs(self) -> Self:
+        _check_unique([g.id for g in self.graphs], f"view {self.id}: graph")
+        used = {name for text in self.filters for name in parameters_in(text)}
+        if used:
+            raise ValueError(
+                f"view {self.id}: parameters {sorted(used)} belong in a graph's lines"
+            )
+        return self
+
+
+DashboardView = Annotated[
+    TableView | LogsView | TimeseriesView, Field(discriminator="type")
+]
 
 
 class DashboardEntry(_Model):
@@ -403,8 +735,30 @@ class DashboardEntry(_Model):
         _check_unique([v.id for v in self.views], f"dashboard {self.id}: view")
         return self
 
+    def view(self, id: str) -> TableView | LogsView | TimeseriesView | None:
+        return next((v for v in self.views if v.id == id), None)
+
+
+class DashboardsMenu(_Model):
+    """configs/dashboards/menu.json"""
+
+    description: str
+    # The dashboards in menu order, by id. Each is the file <id>.json next
+    # to the menu.
+    dashboards: list[str] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        # An id names a file, so it is checked before any file is read.
+        for id in self.dashboards:
+            _check_id(id)
+        _check_unique(self.dashboards, "dashboard")
+        return self
+
 
 class DashboardsConfig(_Model):
+    """The menu and its dashboards, from configs/dashboards/."""
+
     description: str
     dashboards: list[DashboardEntry] = Field(min_length=1)
 
@@ -412,6 +766,9 @@ class DashboardsConfig(_Model):
     def _check(self) -> Self:
         _check_unique([d.id for d in self.dashboards], "dashboard")
         return self
+
+    def dashboard(self, id: str) -> DashboardEntry | None:
+        return next((d for d in self.dashboards if d.id == id), None)
 
 
 class AppConfig(_Model):
@@ -423,6 +780,7 @@ class AppConfig(_Model):
     change_feed: ChangeFeedConfig
     entities: EntitiesConfig
     historic: HistoricConfig
+    metrics: MetricsConfig
     dashboards: DashboardsConfig
     secrets: Secrets
 
@@ -437,6 +795,26 @@ class AppConfig(_Model):
             self.dashboard_server.port,
         ):
             raise ValueError("server and dashboard_server need different ports")
+        metrics = self.metrics
+        for dashboard in self.dashboards.dashboards:
+            for view in dashboard.views:
+                where = f"dashboards/{dashboard.id}.json, view {view.id}"
+                if view.entity not in metrics.entities:
+                    raise ValueError(f"{where}: no entity {view.entity} in metrics")
+                if isinstance(view, TimeseriesView):
+                    distinct_field = metrics.entities[view.entity].distinct_field
+                    for graph in view.graphs:
+                        for line in graph.lines:
+                            if (
+                                line.aggregate in DISTINCT_AGGREGATES
+                                and line.field is None
+                                and distinct_field is None
+                            ):
+                                raise ValueError(
+                                    f"{where}, graph {graph.id}, line {line.label}: "
+                                    f"{line.aggregate} needs a field, as "
+                                    f"{view.entity} has no distinct_field"
+                                )
         return self
 
 
@@ -451,8 +829,16 @@ CONFIG_FILES: dict[str, tuple[str, type[BaseModel]]] = {
     "change_feed": ("system/change_feed.json", ChangeFeedConfig),
     "entities": ("entities.json", EntitiesConfig),
     "historic": ("historic.json", HistoricConfig),
-    "dashboards": ("dashboards.json", DashboardsConfig),
+    "metrics": ("metrics.json", MetricsConfig),
 }
+# The dashboards folder: the menu, and the dashboard files it lists.
+DASHBOARDS_DIR = "dashboards"
+DASHBOARDS_MENU = f"{DASHBOARDS_DIR}/menu.json"
+
+
+def dashboard_file(id: str) -> str:
+    """The file of a dashboard, under configs/."""
+    return f"{DASHBOARDS_DIR}/{id}.json"
 
 
 def _read_json(path: Path) -> Any:
@@ -462,6 +848,26 @@ def _read_json(path: Path) -> Any:
         raise ConfigError(f"Missing config file {path}") from error
     except json.JSONDecodeError as error:
         raise ConfigError(f"{path} is not valid JSON: {error}") from error
+
+
+def _validate[M: BaseModel](model: type[M], configs_dir: Path, name: str) -> M:
+    try:
+        return model.model_validate(_read_json(configs_dir / name))
+    except ValidationError as error:
+        raise ConfigError(f"configs/{name} is invalid:\n{error}") from error
+
+
+def _load_dashboards(configs_dir: Path) -> DashboardsConfig:
+    """The menu, with each dashboard read from its own file."""
+    menu = _validate(DashboardsMenu, configs_dir, DASHBOARDS_MENU)
+    dashboards = []
+    for id in menu.dashboards:
+        name = dashboard_file(id)
+        dashboard = _validate(DashboardEntry, configs_dir, name)
+        if dashboard.id != id:
+            raise ConfigError(f"configs/{name}: id must be {id}, as the file")
+        dashboards.append(dashboard)
+    return DashboardsConfig(description=menu.description, dashboards=dashboards)
 
 
 def _load_secrets(info: SecretsConfig, env_file: Path | None) -> Secrets:
@@ -490,19 +896,21 @@ def load_config(
     on_disk = {p for p in on_disk if (configs_dir / p).is_file()}
     # Hidden files, such as .DS_Store, are the system's.
     on_disk = {p for p in on_disk if not Path(p).name.startswith(".")}
+    menu = _validate(DashboardsMenu, configs_dir, DASHBOARDS_MENU)
     registered = {name for name, _ in CONFIG_FILES.values()}
+    registered |= {DASHBOARDS_MENU, *map(dashboard_file, menu.dashboards)}
     unregistered = on_disk - registered
     if unregistered:
         raise ConfigError(
-            "Files in configs/ without a model in app/core/config.py: "
+            "Files in configs/ without a model in app/core/config.py, "
+            "or dashboards the menu does not list: "
             f"{sorted(unregistered)}"
         )
-    sections: dict[str, Any] = {}
-    for field, (name, model) in CONFIG_FILES.items():
-        try:
-            sections[field] = model.model_validate(_read_json(configs_dir / name))
-        except ValidationError as error:
-            raise ConfigError(f"configs/{name} is invalid:\n{error}") from error
+    sections: dict[str, Any] = {
+        field: _validate(model, configs_dir, name)
+        for field, (name, model) in CONFIG_FILES.items()
+    }
+    sections["dashboards"] = _load_dashboards(configs_dir)
     secrets = _load_secrets(sections["secrets_info"], env_file)
     try:
         return AppConfig(**sections, secrets=secrets)

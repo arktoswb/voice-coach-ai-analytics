@@ -1,0 +1,117 @@
+{
+  "id": "agent-calls",
+  "title": "AI agent calls",
+  "description": "Agent calls: performance, logs and A/B tests.",
+  "views": [
+    {
+      "id": "performance",
+      "title": "Agents performance",
+      "description": "Calls, failures, slow calls, median and p95 latency, and tokens per day, by agent.",
+      "type": "timeseries",
+      "entity": "agent_calls",
+      "filters": [],
+      "days": 90,
+      "graphs": [
+        {
+          "id": "calls",
+          "title": "Calls",
+          "description": "Agent calls each day, by agent.",
+          "granularity": "day",
+          "lines": [
+            {"label": "Calls", "aggregate": "count", "slice_field": "agent"}
+          ]
+        },
+        {
+          "id": "failure-rate",
+          "title": "Failure rate",
+          "description": "Share of each agent's calls that day that did not succeed.",
+          "granularity": "day",
+          "lines": [
+            {"label": "Failure rate", "aggregate": "mean", "field": "failed", "slice_field": "agent"}
+          ]
+        },
+        {
+          "id": "slow-rate",
+          "title": "Slow call rate",
+          "description": "Share of each agent's succeeded calls that day that took long.",
+          "granularity": "day",
+          "lines": [
+            {"label": "> 4s", "aggregate": "share", "filters": ["failed:in:0"], "match": ["latency_ms:range:{slow_latency_ms}:"], "parameters": [{"id": "slow_latency_ms", "metric": "latency_ms", "value": 4000}], "slice_field": "agent"},
+            {"label": "> 7s", "aggregate": "share", "filters": ["failed:in:0"], "match": ["latency_ms:range:{slow_latency_ms}:"], "parameters": [{"id": "slow_latency_ms", "metric": "latency_ms", "value": 7000}], "slice_field": "agent"},
+            {"label": "> 14s", "aggregate": "share", "filters": ["failed:in:0"], "match": ["latency_ms:range:{slow_latency_ms}:"], "parameters": [{"id": "slow_latency_ms", "metric": "latency_ms", "value": 14000}], "slice_field": "agent"},
+            {"label": "> 24s", "aggregate": "share", "filters": ["failed:in:0"], "match": ["latency_ms:range:{slow_latency_ms}:"], "parameters": [{"id": "slow_latency_ms", "metric": "latency_ms", "value": 24000}], "slice_field": "agent"}
+          ]
+        },
+        {
+          "id": "latency-median",
+          "title": "Median latency (ms)",
+          "description": "The typical succeeded call: half of each agent's succeeded calls that day took less, retries included. A few very slow calls barely move it. Failed calls are left out: the failure rate shows them.",
+          "granularity": "day",
+          "lines": [
+            {"label": "Median latency", "aggregate": "percentile", "percentile": 50, "field": "latency_ms", "filters": ["failed:in:0"], "slice_field": "agent"}
+          ]
+        },
+        {
+          "id": "latency-p95",
+          "title": "Slow calls: p95 latency (ms)",
+          "description": "95% of each agent's succeeded calls that day took less, retries included: how slow the slowest calls get. On a day with few calls, close to the slowest call. Failed calls are left out.",
+          "granularity": "day",
+          "lines": [
+            {"label": "p95 latency", "aggregate": "percentile", "percentile": 95, "field": "latency_ms", "filters": ["failed:in:0"], "slice_field": "agent"}
+          ]
+        },
+        {
+          "id": "input-tokens",
+          "title": "Input tokens per call",
+          "description": "Mean input tokens of each agent's calls that day, the prompt with its context included.",
+          "granularity": "day",
+          "lines": [
+            {"label": "Input tokens", "aggregate": "mean", "field": "tokens_input", "slice_field": "agent"}
+          ]
+        },
+        {
+          "id": "output-tokens",
+          "title": "Output tokens per call",
+          "description": "Mean output tokens of each agent's calls that day.",
+          "granularity": "day",
+          "lines": [
+            {"label": "Output tokens", "aggregate": "mean", "field": "tokens_output", "slice_field": "agent"}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "logs",
+      "title": "Agent logs",
+      "description": "Every agent call with its input, model input and output.",
+      "type": "logs",
+      "entity": "agent_calls",
+      "filters": [],
+      "groups": [],
+      "columns": ["created_at", "agent", "status", "model", "latency_ms", "tokens_input", "tokens_output", "user/name", "error"]
+    },
+    {
+      "id": "ab-logs",
+      "title": "A/B agent logs",
+      "description": "Experiment calls: each control call next to its variant calls.",
+      "type": "logs",
+      "entity": "agent_calls",
+      "filters": ["experiment"],
+      "groups": ["experiment", "run_id"],
+      "columns": ["created_at", "variant", "route", "model", "prompt_variant", "status", "latency_ms", "tokens_input", "tokens_output"]
+    },
+    {
+      "id": "ab-results",
+      "title": "A/B results",
+      "description": "Experiment calls by experiment and variant: calls, failure rate, latency and tokens.",
+      "type": "table",
+      "entity": "agent_calls",
+      "filters": ["experiment"],
+      "slices": ["experiment", "variant"],
+      "columns": ["size/count", "failed", "latency_ms", "tokens_input", "tokens_output", "created_at"],
+      "sort_by": null,
+      "sort_order": "desc",
+      "absent_metrics": "accept_subset"
+    }
+  ]
+}
