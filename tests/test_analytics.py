@@ -120,6 +120,10 @@ def test_users_have_their_settings_and_totals(client: TestClient) -> None:
     assert rows["1"]["telemetry_events"]["value"] == 2
     assert rows["1"]["agent_calls"]["value"] == 1
     assert rows["2"]["artifacts"]["value"] == 0
+    # From signup to the latest event: Anna 5 days ago until now.
+    assert rows["1"]["lifespan_days"]["value"] == 5
+    assert rows["1"]["lifespan_hours"]["value"] == 120
+    assert rows["2"]["lifespan_days"]["value"] == 1
 
 
 def test_telemetry_events_are_flattened_with_their_user(
@@ -133,6 +137,9 @@ def test_telemetry_events_are_flattened_with_their_user(
     assert entry["metrics"][f"{data}/step_count"] == 3
     assert entry["metadata"][f"{client_system}/client"] == "website"
     assert entry["metadata"][f"{user_prefix}/name"] == "Anna"
+    # Anna signed up 5 days ago; the event came a day ago.
+    assert entry["metrics"][f"{user_prefix}/days_since_signup"] == 4
+    assert entry["metrics"][f"{user_prefix}/hours_since_signup"] == 96
 
 
 def test_telemetry_table_slices_by_an_event_data_field(

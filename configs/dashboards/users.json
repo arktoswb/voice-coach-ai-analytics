@@ -114,6 +114,25 @@
             {"label": "Signups", "aggregate": "count"}
           ]
         }
+,
+        {
+          "id": "signups-by-theme",
+          "title": "Signups by theme",
+          "description": "Users created each day, by the color theme they have now.",
+          "granularity": "day",
+          "lines": [
+            {"label": "Signups", "aggregate": "count", "slice_field": "theme"}
+          ]
+        },
+        {
+          "id": "signups-by-voice",
+          "title": "Signups by voice",
+          "description": "Users created each day, by the coach voice they have now.",
+          "granularity": "day",
+          "lines": [
+            {"label": "Signups", "aggregate": "count", "slice_field": "voice_id"}
+          ]
+        }
       ]
     },
     {
@@ -132,6 +151,25 @@
           "granularity": "week",
           "lines": [
             {"label": "Signups", "aggregate": "count"}
+          ]
+        }
+,
+        {
+          "id": "signups-by-theme",
+          "title": "Signups by theme",
+          "description": "Users created each week, Monday to Sunday, by the color theme they have now.",
+          "granularity": "week",
+          "lines": [
+            {"label": "Signups", "aggregate": "count", "slice_field": "theme"}
+          ]
+        },
+        {
+          "id": "signups-by-voice",
+          "title": "Signups by voice",
+          "description": "Users created each week, Monday to Sunday, by the coach voice they have now.",
+          "granularity": "week",
+          "lines": [
+            {"label": "Signups", "aggregate": "count", "slice_field": "voice_id"}
           ]
         }
       ]
@@ -216,10 +254,12 @@
         {
           "id": "retention-ratio",
           "title": "Retention",
-          "description": "Of the users active the week before, the share active again this week.",
+          "description": "Of the users active the week before, the share active again this week. The other lines count only activity some time after a user signed up, leaving out users who tried the app once and left.",
           "granularity": "week",
           "lines": [
-            {"label": "Retention", "aggregate": "retention", "field": "user_id"}
+            {"label": "Retention", "aggregate": "retention", "field": "user_id"},
+            {"label": "Active > 1h after signup", "aggregate": "retention", "field": "user_id", "filters": ["user/hours_since_signup:range:{min_hours}:"], "parameters": [{"id": "min_hours", "metric": "user/hours_since_signup", "value": 1}]},
+            {"label": "Active > 1d after signup", "aggregate": "retention", "field": "user_id", "filters": ["user/days_since_signup:range:{min_days}:"], "parameters": [{"id": "min_days", "metric": "user/days_since_signup", "value": 1}]}
           ]
         }
       ]
@@ -283,6 +323,7 @@
         "telemetry_events",
         "active_days",
         "last_active_at",
+        "lifespan_days",
         "agent_calls"
       ],
       "sort_by": "created_at",

@@ -31,14 +31,14 @@
   },
   "entities": {
     "users": {
-      "description": "One entry per user: settings, and totals of artifacts, coach sessions, telemetry and agent calls.",
+      "description": "One entry per user: settings, totals of artifacts, coach sessions, telemetry and agent calls, and lifespan in days and hours, from signup to the latest telemetry event.",
       "time_field": "created_at",
       "distinct_field": "user_id",
       "series_end": "now",
       "detail_fields": []
     },
     "telemetry_events": {
-      "description": "One entry per telemetry event, with its client system, states and event data flattened into fields, and its user's settings.",
+      "description": "One entry per telemetry event, with its client system, states and event data flattened into fields, and its user's settings and how long after the user's signup it came, in days and hours.",
       "time_field": "time_server",
       "distinct_field": "user_id",
       "series_end": "now",

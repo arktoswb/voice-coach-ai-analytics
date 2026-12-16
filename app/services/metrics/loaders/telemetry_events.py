@@ -15,9 +15,12 @@ from sqlalchemy.orm import Session
 from app.core.config import AppConfig
 from app.models import TelemetryEvent, User
 from app.services.metrics.entry import Entry, Value
-from app.services.metrics.loaders.common import iso, scalars, split_details
-
-SECONDS_PER_DAY = 86400
+from app.services.metrics.loaders.common import (
+    in_days_and_hours,
+    iso,
+    scalars,
+    split_details,
+)
 
 
 def _flatten(
@@ -71,10 +74,12 @@ def load(db: Session, config: AppConfig) -> list[Entry]:
                     }
                 )
             )
-            age = (event.time_server - owner.created_at).total_seconds()
-            metrics[f"{user}/days_since_signup"] = round(
-                age / SECONDS_PER_DAY, config.metrics.round_precision
+            # How long after the user signed up the event came.
+            days, hours = in_days_and_hours(
+                event.time_server - owner.created_at, config.metrics.round_precision
             )
+            metrics[f"{user}/days_since_signup"] = days
+            metrics[f"{user}/hours_since_signup"] = hours
         entries.append(
             Entry(
                 name=event.event_id, metadata=metadata, metrics=metrics, details=details

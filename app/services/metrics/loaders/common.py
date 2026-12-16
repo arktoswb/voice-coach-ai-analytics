@@ -1,6 +1,7 @@
-"""What several loaders share: times as text, and moving fields into details."""
+"""What several loaders share: times as text, spans in days and hours, and
+moving fields into details."""
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from sqlalchemy import select
@@ -13,6 +14,15 @@ from app.services.metrics.entry import Value
 def iso(time: datetime) -> str:
     """A time as entries hold it: ISO 8601 in UTC, which sorts as text."""
     return time.isoformat()
+
+
+def in_days_and_hours(span: timedelta, precision: int) -> tuple[float, float]:
+    """A span of time in days and in hours, rounded."""
+    seconds = span.total_seconds()
+    return (
+        round(seconds / timedelta(days=1).total_seconds(), precision),
+        round(seconds / timedelta(hours=1).total_seconds(), precision),
+    )
 
 
 def scalars(values: dict[str, Any]) -> dict[str, Value]:
