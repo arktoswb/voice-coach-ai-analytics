@@ -10,7 +10,7 @@ app.core.deps), never by reading files itself.
 import json
 import logging
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self
@@ -436,25 +436,31 @@ class LogsPage(_Model):
         return self
 
 
+class Granularity(StrEnum):
+    """The size of a time series bucket, as graphs name it."""
+
+    DAY = "day"
+    WEEK = "week"
+
+    @property
+    def seconds(self) -> float:
+        return timedelta(**{f"{self.value}s": 1}).total_seconds()
+
+
 class TimeSeriesConfig(_Model):
     description: str
     # Buckets start at the origin plus a whole number of buckets, so a week
     # starts on the origin's weekday.
     bucket_origin: datetime
-    # Bucket sizes by name, in seconds.
-    granularities: dict[str, float]
     max_buckets: int = Field(ge=1)
     max_slices: int = Field(ge=1)
     other_slice: str
     missing_slice: str
-    retention_min_previous: int = Field(ge=1)
 
     @model_validator(mode="after")
     def _check(self) -> Self:
         if self.bucket_origin.tzinfo is None:
             raise ValueError("bucket_origin needs a UTC offset")
-        if any(s <= 0 for s in self.granularities.values()):
-            raise ValueError("granularities must be positive")
         return self
 
 
@@ -476,14 +482,6 @@ class ResultCache(_Model):
     max_megabytes: float = Field(ge=0)
 
 
-class CsvConfig(_Model):
-    description: str
-    # A text cell starting with one of these gets escape in front, so a
-    # spreadsheet shows it as text instead of running it as a formula.
-    formula_prefixes: list[str] = Field(min_length=1)
-    escape: str = Field(min_length=1)
-
-
 class MetricsConfig(_Model):
     """configs/metrics.json"""
 
@@ -494,7 +492,6 @@ class MetricsConfig(_Model):
     user_prefix: str
     cache: ResultCache
     logs_page: LogsPage
-    csv: CsvConfig
     time_series: TimeSeriesConfig
     entities: dict[str, MetricsEntity]
     telemetry_events: TelemetryEntries
@@ -608,8 +605,8 @@ class SeriesLine(_Model):
     filters: list[str] = []
     # One line per value of this field.
     slice_field: str | None = None
-    # retention only: below this many values in the bucket before, null.
-    # Default: retention_min_previous of metrics.json.
+    # retention only: below this many distinct values in the bucket before,
+    # the line is null there, not a share of too few to mean anything.
     min_previous: int | None = Field(default=None, ge=1)
     # percentile only: which one, from 0 to 100, such as 50 for the median.
     percentile: float | None = Field(default=None, ge=0, le=100)
@@ -643,10 +640,11 @@ class SeriesLine(_Model):
         }
         if self.aggregate in needs and self.field is None:
             raise ValueError(f"line {self.label}: {self.aggregate} needs a field")
-        if self.min_previous is not None and self.aggregate is not (
-            Aggregate.RETENTION
-        ):
-            raise ValueError(f"line {self.label}: min_previous is for retention")
+        retention = self.aggregate is Aggregate.RETENTION
+        if retention != (self.min_previous is not None):
+            raise ValueError(
+                f"line {self.label}: min_previous goes with aggregate retention"
+            )
         return self
 
     def _check_parameters(self) -> None:
@@ -688,8 +686,7 @@ class SeriesGraph(_Model):
     id: str
     title: str
     description: str
-    # A key of time_series.granularities in metrics.json.
-    granularity: str
+    granularity: Granularity
     lines: list[SeriesLine] = Field(min_length=1)
 
     @model_validator(mode="after")
@@ -807,10 +804,6 @@ class AppConfig(_Model):
                 if isinstance(view, TimeseriesView):
                     distinct_field = metrics.entities[view.entity].distinct_field
                     for graph in view.graphs:
-                        if graph.granularity not in metrics.time_series.granularities:
-                            raise ValueError(
-                                f"{where}: no granularity {graph.granularity}"
-                            )
                         for line in graph.lines:
                             if (
                                 line.aggregate in DISTINCT_AGGREGATES

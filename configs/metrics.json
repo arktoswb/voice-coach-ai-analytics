@@ -11,23 +11,13 @@
     "default": 50,
     "max": 500
   },
-  "csv": {
-    "description": "Table CSV exports hold text users wrote, such as names and messages. A spreadsheet runs a cell starting with = + - or @ (or a tab or carriage return) as a formula, so a text cell starting with one of formula_prefixes gets escape in front, which spreadsheets show as text. Numbers are written as they are.",
-    "formula_prefixes": ["=", "+", "-", "@", "\t", "\r"],
-    "escape": "'"
-  },
   "time_series": {
-    "description": "Time buckets start at bucket_origin plus a whole number of buckets, in UTC; the origin is a Monday, so weeks start on Monday. granularities: bucket sizes in seconds, by the name graphs use. max_buckets: the most buckets one series has; older ones are left out. A line sliced by a field shows its max_slices most frequent values, and the rest summed up as other_slice. missing_slice names the entries without a value. retention_min_previous: a retention line is null in a bucket whose previous bucket had fewer distinct values than this.",
+    "description": "Time buckets start at bucket_origin plus a whole number of buckets, in UTC; the origin is a Monday, so weeks start on Monday. max_buckets: the most buckets one series has; older ones are left out. A line sliced by a field shows its max_slices most frequent values, and the rest summed up as other_slice. missing_slice names the entries without a value.",
     "bucket_origin": "1970-01-05T00:00:00+00:00",
-    "granularities": {
-      "day": 86400,
-      "week": 604800
-    },
     "max_buckets": 1000,
     "max_slices": 8,
     "other_slice": "other",
-    "missing_slice": "none",
-    "retention_min_previous": 3
+    "missing_slice": "none"
   },
   "entities": {
     "users": {

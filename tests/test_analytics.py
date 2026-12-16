@@ -302,10 +302,9 @@ def test_table_csv(client: TestClient) -> None:
 
 
 def test_table_csv_escapes_formulas_users_wrote(
-    client: TestClient, feed: FakeFeed, analytics_config: AppConfig
+    client: TestClient, feed: FakeFeed
 ) -> None:
-    settings = analytics_config.metrics.csv
-    name = settings.formula_prefixes[0] + "HYPERLINK(1)"
+    name = "=HYPERLINK(1)"
     feed.upsert("contact_messages", 2, {**contact_message(None, NOW), "name": name})
     client.post("/feed/pull")
     response = client.post(
@@ -313,7 +312,7 @@ def test_table_csv_escapes_formulas_users_wrote(
         json={"slices": ["name"], "columns": ["size/count"]},
     )
     rows = response.text.splitlines()[1:]
-    assert any(row.startswith(settings.escape + name + ",") for row in rows)
+    assert any(row.startswith("'" + name + ",") for row in rows)
     assert not any(row.startswith(name) for row in rows)
 
 
@@ -410,7 +409,7 @@ def test_wrong_requests_answer_400_or_404(client: TestClient) -> None:
             "lines": [{"label": "x", "aggregate": "count"}],
         },
     )
-    assert bad_granularity.status_code == 400
+    assert bad_granularity.status_code == 422
     assert client.get("/analytics/users/logs/404").status_code == 404
     assert client.get("/analytics/nothing/schema").status_code == 404
 

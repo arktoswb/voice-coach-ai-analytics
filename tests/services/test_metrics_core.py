@@ -1,6 +1,8 @@
 """The metrics core on entries made here: conditions, table, logs and time
 series."""
 
+import csv
+import io
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -8,7 +10,6 @@ import pytest
 from app.core.config import (
     AbsentMetrics,
     Aggregate,
-    CsvConfig,
     SortOrder,
 )
 from app.services.metrics.aggregate import (
@@ -33,7 +34,6 @@ from app.services.metrics.timeseries import (
 ORIGIN = datetime(1970, 1, 5, tzinfo=UTC)
 DAY = 86400.0
 NOW = datetime(2026, 12, 10, 12, tzinfo=UTC)
-CSV = CsvConfig(description="", formula_prefixes=["=", "-", "@"], escape="'")
 
 
 def call(
@@ -248,7 +248,7 @@ def test_table_without_slices_has_one_row_and_a_csv() -> None:
         precision=2,
     )
     assert len(table.rows) == 1
-    lines = table.csv(CSV).splitlines()
+    lines = table.csv().splitlines()
     assert lines == ["agent,latency", "create,200"]
 
 
@@ -264,13 +264,22 @@ def test_csv_escapes_text_a_spreadsheet_would_run_and_keeps_numbers() -> None:
         None,
         2,
     )
-    assert table.csv(CSV).splitlines() == [
+    assert table.csv().splitlines() == [
         "name,'-x,n",
         "'=HYPERLINK(1),'@me,-3",
         "Anna,ok,-3",
     ]
     # The JSON answer keeps the text as it is.
     assert table.rows[0].key["name"] == "=HYPERLINK(1)"
+
+
+@pytest.mark.parametrize("prefix", ["=", "+", "-", "@", "\t", "\r"])
+def test_csv_escapes_every_formula_prefix(prefix: str) -> None:
+    entries = [Entry("a", {"name": prefix + "1"}, {})]
+    params = TableParams(slices=["name"], columns=["size/count"])
+    table = create_table(entries, {}, params, None, 2)
+    rows = list(csv.reader(io.StringIO(table.csv(), newline="")))
+    assert rows[1] == ["'" + prefix + "1", "1"]
 
 
 def test_table_refuses_a_wrong_filter() -> None:

@@ -5,7 +5,13 @@ from dataclasses import asdict
 from datetime import datetime
 from typing import Any
 
-from app.core.config import AppConfig, SeriesEnd, SeriesLine, TimeseriesView
+from app.core.config import (
+    AppConfig,
+    Granularity,
+    SeriesEnd,
+    SeriesLine,
+    TimeseriesView,
+)
 from app.services.metrics.aggregate import slice_options
 from app.services.metrics.conditions import fill, keep, parse
 from app.services.metrics.logs import LogsParams, create_logs
@@ -75,23 +81,16 @@ def _series_plan(
     config: AppConfig,
     entity: str,
     filters: list[str],
-    granularity: str,
+    granularity: Granularity,
     days: int | None,
     lines: list[SeriesLine],
     now: datetime,
 ) -> tuple[SeriesParams, dict[str, Any]]:
-    """The parameters of one series, and its key in the store. ValueError
-    when the granularity is unknown."""
+    """The parameters of one series, and its key in the store."""
     settings = config.metrics.time_series
-    seconds = settings.granularities.get(granularity)
-    if seconds is None:
-        raise ValueError(
-            f"Unknown granularity {granularity!r}: use one of "
-            f"{', '.join(settings.granularities)}"
-        )
     buckets = Buckets(
         origin=settings.bucket_origin,
-        seconds=seconds,
+        seconds=granularity.seconds,
         now=now,
         days=days,
         max_buckets=settings.max_buckets,
@@ -106,7 +105,7 @@ def _series_plan(
                 field=line.field,
                 filters=list(line.filters),
                 slice_field=line.slice_field,
-                min_previous=line.min_previous or settings.retention_min_previous,
+                min_previous=line.min_previous or 1,
                 percentile=line.percentile,
                 match=list(line.match),
             )
@@ -142,13 +141,13 @@ def series(
     config: AppConfig,
     entity: str,
     filters: list[str],
-    granularity: str,
+    granularity: Granularity,
     days: int | None,
     lines: list[SeriesLine],
     now: datetime,
 ) -> dict[str, Any]:
-    """ValueError when the granularity is unknown or a filter is not a valid
-    condition. A line's parameters take the values it gives them."""
+    """ValueError when a filter is not a valid condition. A line's
+    parameters take the values it gives them."""
     lines = [_filled(line, line.defaults()) for line in lines]
     params, key = _series_plan(
         store, config, entity, filters, granularity, days, lines, now

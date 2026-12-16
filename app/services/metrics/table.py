@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
-from app.core.config import AbsentMetrics, CsvConfig, SortOrder
+from app.core.config import AbsentMetrics, SortOrder
 from app.services.metrics.aggregate import (
     SIZE_COUNT,
     SIZE_DISTINCT,
@@ -29,6 +29,14 @@ class Unit(StrEnum):
     TIMESTAMP = "timestamp"
     NUMBER = "number"
     STRING = "string"
+
+
+# CSV injection: a spreadsheet runs a cell starting with one of these as a
+# formula, and exports hold text users wrote, such as names and messages. A
+# text cell starting with one gets a quote in front, which spreadsheets show
+# as text. Numbers are written as they are.
+FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+FORMULA_ESCAPE = "'"
 
 
 @dataclass(frozen=True)
@@ -77,44 +85,44 @@ class Table:
             "total_entries": self.total_entries,
         }
 
-    def csv(self, settings: CsvConfig) -> str:
+    def csv(self) -> str:
         """The table as CSV: a column per slice, then the value of each cell.
         Text that a spreadsheet would run as a formula is escaped."""
         out = io.StringIO()
         writer = csv.writer(out)
         names = [c["field"] for c in self.columns]
-        writer.writerow([_safe(n, settings) for n in [*self.slices, *names]])
+        writer.writerow([_safe(n) for n in [*self.slices, *names]])
         for row in self.rows:
             cells = [row.summary.cell(n) or {} for n in names]
             writer.writerow(
                 [
-                    *(_csv_text(v, settings) for v in row.key.values()),
-                    *(_csv_value(c, settings) for c in cells),
+                    *(_csv_text(v) for v in row.key.values()),
+                    *(_csv_value(c) for c in cells),
                 ]
             )
         return out.getvalue()
 
 
-def _safe(value: str, settings: CsvConfig) -> str:
-    if value.startswith(tuple(settings.formula_prefixes)):
-        return settings.escape + value
+def _safe(value: str) -> str:
+    if value.startswith(FORMULA_PREFIXES):
+        return FORMULA_ESCAPE + value
     return value
 
 
-def _csv_text(value: Value | None, settings: CsvConfig) -> str:
+def _csv_text(value: Value | None) -> str:
     """A value as a cell: numbers as they are, text made safe."""
     found = text(value) or ""
     if isinstance(value, int | float) and not isinstance(value, bool):
         return found
-    return _safe(found, settings)
+    return _safe(found)
 
 
-def _csv_value(cell: dict[str, Any], settings: CsvConfig) -> str:
+def _csv_value(cell: dict[str, Any]) -> str:
     if "value" in cell:
-        return _csv_text(cell["value"], settings)
+        return _csv_text(cell["value"])
     if "min" in cell:
         low, high = text(cell["min"]), text(cell["max"])
-        return _safe(f"{low} to {high}", settings)
+        return _safe(f"{low} to {high}")
     return ""
 
 

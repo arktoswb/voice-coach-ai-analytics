@@ -234,9 +234,12 @@ def test_flatten_takes_only_json_fields_of_telemetry(
         {"label": "x", "aggregate": "percentile", "field": "f"},
         {"label": "x", "aggregate": "mean", "field": "f", "percentile": 50},
         {"label": "x", "aggregate": "percentile", "field": "f", "percentile": 101},
+        {"label": "x", "aggregate": "retention", "field": "f"},
+        {"label": "x", "aggregate": "distinct", "field": "f", "min_previous": 3},
+        {"label": "x", "aggregate": "retention", "field": "f", "min_previous": 0},
     ],
 )
-def test_share_and_percentile_lines_need_their_settings_and_only_they_have_them(
+def test_lines_need_their_aggregates_settings_and_only_they_have_them(
     line: dict[str, Any],
 ) -> None:
     with pytest.raises(ValidationError):

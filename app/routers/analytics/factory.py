@@ -24,6 +24,7 @@ from pydantic import BaseModel, Field
 from app.core.config import (
     AbsentMetrics,
     Aggregate,
+    Granularity,
     SeriesLine,
     SortOrder,
 )
@@ -70,7 +71,7 @@ class SlicesRequest(BaseModel):
 
 class TimeseriesRequest(BaseModel):
     filters: list[str] = []
-    granularity: str
+    granularity: Granularity
     # How many days back from now. None: from the first entry.
     days: int | None = Field(default=None, ge=1)
     lines: list[SeriesLine] = Field(min_length=1)
@@ -101,7 +102,7 @@ def make_router(entity: str) -> APIRouter:
     ) -> Response:
         found = answer(lambda: views.table(store, config, entity, request.params()))
         return Response(
-            content=found.csv(config.metrics.csv),
+            content=found.csv(),
             media_type="text/csv",
             headers={"Content-Disposition": f'attachment; filename="{entity}.csv"'},
         )
@@ -120,7 +121,7 @@ def make_router(entity: str) -> APIRouter:
             "sort_orders": list(SortOrder),
             "absent_metrics": list(AbsentMetrics),
             "aggregates": list(Aggregate),
-            "granularities": list(config.metrics.time_series.granularities),
+            "granularities": list(Granularity),
             "logs_page": {
                 "default": config.metrics.logs_page.default,
                 "max": config.metrics.logs_page.max,
