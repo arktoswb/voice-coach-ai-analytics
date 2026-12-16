@@ -18,7 +18,7 @@ from app.services.metrics.aggregate import (
     slice_options,
     summarize,
 )
-from app.services.metrics.conditions import keep, parse
+from app.services.metrics.conditions import keep, parse, parse_slices
 from app.services.metrics.entry import Category, Entry
 
 
@@ -38,9 +38,10 @@ def create_logs(
     distinct_field: str | None,
     precision: int,
 ) -> dict[str, Any]:
-    """ValueError when a filter or group is not a valid condition."""
+    """ValueError when a filter or group is not a valid condition, or a
+    group is repeated."""
     filters = parse(params.filters)
-    groups = parse(params.groups)
+    groups = parse_slices(params.groups)
     kept = newest_first(keep(entries, filters), time_field)
     page = slice(params.offset, params.offset + params.limit)
     answer: dict[str, Any] = {

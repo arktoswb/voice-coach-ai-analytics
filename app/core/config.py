@@ -19,6 +19,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    FiniteFloat,
     SecretStr,
     ValidationError,
     model_validator,
@@ -394,6 +395,13 @@ class Aggregate(StrEnum):
     RETENTION = "retention"
 
 
+# The aggregates that count distinct values of their field. Without a field
+# they take their entity's distinct_field.
+DISTINCT_AGGREGATES = frozenset(
+    {Aggregate.DISTINCT, Aggregate.RETURNING, Aggregate.RETENTION}
+)
+
+
 class SeriesEnd(StrEnum):
     """Where an entity's time series end."""
 
@@ -555,6 +563,29 @@ def parameters_in(text: str) -> set[str]:
     return set(PARAMETER.findall(text))
 
 
+def split_outside_parentheses(text: str, separator: str) -> list[str]:
+    """Split on separator outside parentheses."""
+    parts: list[str] = []
+    current = ""
+    depth = 0
+    for char in text:
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth < 0:
+                raise ValueError(f"Unbalanced ) in {text!r}")
+        if char == separator and depth == 0:
+            parts.append(current)
+            current = ""
+        else:
+            current += char
+    if depth != 0:
+        raise ValueError(f"Unbalanced ( in {text!r}")
+    parts.append(current)
+    return parts
+
+
 class LineParameter(_Model):
     """A value of a metric a viewer may change on the dashboard, such as a
     threshold of latency_ms. The line's conditions on that metric use it as
@@ -564,7 +595,7 @@ class LineParameter(_Model):
     # The field the conditions that use the parameter are on.
     metric: str
     # The value until a viewer changes it.
-    value: float
+    value: FiniteFloat
 
 
 class SeriesLine(_Model):
@@ -622,10 +653,16 @@ class SeriesLine(_Model):
         _check_unique([p.id for p in self.parameters], f"{where}: parameter")
         metrics = {p.id: p.metric for p in self.parameters}
         used: set[str] = set()
-        for text in self.conditions():
-            # The field of a condition comes before its first ":".
-            field = text.split(":", 1)[0].strip()
-            for name in parameters_in(text):
+        # A text may hold several conditions joined by ";", each with its own
+        # field before its first ":".
+        conditions = [
+            part
+            for text in self.conditions()
+            for part in split_outside_parentheses(text, ";")
+        ]
+        for condition in conditions:
+            field = split_outside_parentheses(condition, ":")[0].strip()
+            for name in parameters_in(condition):
                 if name not in metrics:
                     raise ValueError(f"{where}: no parameter {name}")
                 if metrics[name] != field:
@@ -714,6 +751,9 @@ class DashboardsMenu(_Model):
 
     @model_validator(mode="after")
     def _check(self) -> Self:
+        # An id names a file, so it is checked before any file is read.
+        for id in self.dashboards:
+            _check_id(id)
         _check_unique(self.dashboards, "dashboard")
         return self
 
@@ -764,11 +804,23 @@ class AppConfig(_Model):
                 if view.entity not in metrics.entities:
                     raise ValueError(f"{where}: no entity {view.entity} in metrics")
                 if isinstance(view, TimeseriesView):
+                    distinct_field = metrics.entities[view.entity].distinct_field
                     for graph in view.graphs:
                         if graph.granularity not in metrics.time_series.granularities:
                             raise ValueError(
                                 f"{where}: no granularity {graph.granularity}"
                             )
+                        for line in graph.lines:
+                            if (
+                                line.aggregate in DISTINCT_AGGREGATES
+                                and line.field is None
+                                and distinct_field is None
+                            ):
+                                raise ValueError(
+                                    f"{where}, graph {graph.id}, line {line.label}: "
+                                    f"{line.aggregate} needs a field, as "
+                                    f"{view.entity} has no distinct_field"
+                                )
         return self
 
 

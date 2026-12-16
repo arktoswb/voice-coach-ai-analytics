@@ -84,23 +84,31 @@ def _metadata(
 def _metrics(
     entries: Sequence[Entry], absent: AbsentMetrics, precision: int
 ) -> dict[str, dict[str, float]]:
-    names = sorted({name for e in entries for name in e.metrics})
+    # One pass over the values there are: telemetry may have many sparse
+    # metrics, each in few entries.
+    found: dict[str, list[float]] = {}
+    for entry in entries:
+        for name, value in entry.metrics.items():
+            found.setdefault(name, []).append(value)
     summary: dict[str, dict[str, float]] = {}
-    for name in names:
-        values = [e.metrics.get(name) for e in entries]
-        if None in values:
+    for name in sorted(found):
+        values = found[name]
+        n = len(values)
+        low, high = min(values), max(values)
+        if n < len(entries):
             if absent is AbsentMetrics.ALL_OR_NOTHING:
                 continue
             if absent is AbsentMetrics.NULLIFY:
-                values = [0.0 if v is None else v for v in values]
-        found = [v for v in values if v is not None]
-        total = sum(found)
+                # The entries without it count as 0.
+                n = len(entries)
+                low, high = min(low, 0.0), max(high, 0.0)
+        total = sum(values)
         summary[name] = {
-            "value": round(total / len(found), precision),
-            "min": min(found),
-            "max": max(found),
+            "value": round(total / n, precision),
+            "min": low,
+            "max": high,
             "sum": round(total, precision),
-            "n": len(found),
+            "n": n,
         }
     return summary
 
@@ -147,17 +155,42 @@ def slice_options(
     entries: Sequence[Entry], taken: list[Condition]
 ) -> list[dict[str, Any]]:
     """The fields the entries can be sliced or grouped by, other than those
-    taken, each with its number of values, fewest first: every metadata
-    field but times that has more than one value among these entries, an
-    entry without the field counting as one more value. Computed from the
-    entries given, filtered already, so a filter that keeps one Historic Data
-    metric leaves only the field that metric is grouped by."""
+    taken, each with its number of values, an entry without the field
+    counting as one more value. Only fields with more than one value among
+    these entries, which are filtered already: a filter that keeps one
+    Historic Data metric leaves its group field and its count.
+
+    kind value: a metadata field but a time, sliced by each value or by a
+    condition. kind number: a metric, sliced by a condition such as a range,
+    with its min and max to choose bounds from. Value fields come first, each
+    kind by fewest values."""
     used = {c.field for c in taken}
     times = {n for n, c in categorize(entries).items() if c is Category.TIMESTAMP}
-    names = {n for e in entries for n in e.metadata} - used - times
-    options = []
-    for name in names:
+    fields: list[dict[str, Any]] = []
+    for name in {n for e in entries for n in e.metadata} - used - times:
         found = {text(e.metadata.get(name)) for e in entries}
         if len(found) > 1:
-            options.append({"field": name, "values": len(found)})
-    return sorted(options, key=lambda o: (o["values"], o["field"]))
+            fields.append({"field": name, "kind": "value", "values": len(found)})
+    by_metric: dict[str, list[float]] = {}
+    for entry in entries:
+        for name, number in entry.metrics.items():
+            by_metric.setdefault(name, []).append(number)
+    numbers: list[dict[str, Any]] = []
+    for name, found_numbers in by_metric.items():
+        missing = len(found_numbers) < len(entries)
+        values = len(set(found_numbers)) + missing
+        if name not in used and values > 1:
+            numbers.append(
+                {
+                    "field": name,
+                    "kind": "number",
+                    "values": values,
+                    "min": min(found_numbers),
+                    "max": max(found_numbers),
+                }
+            )
+
+    def order(option: dict[str, Any]) -> tuple[int, str]:
+        return option["values"], option["field"]
+
+    return sorted(fields, key=order) + sorted(numbers, key=order)

@@ -25,7 +25,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import StrEnum
 
-from app.core.config import PARAMETER
+from app.core.config import PARAMETER, split_outside_parentheses
 from app.services.metrics.entry import Entry, Value, text
 
 
@@ -109,29 +109,6 @@ def _quote(value: str) -> str:
     return f"({value})" if needed else value
 
 
-def _split(text: str, separator: str) -> list[str]:
-    """Split on separator outside parentheses."""
-    parts: list[str] = []
-    current = ""
-    depth = 0
-    for char in text:
-        if char == "(":
-            depth += 1
-        elif char == ")":
-            depth -= 1
-            if depth < 0:
-                raise ValueError(f"Unbalanced ) in {text!r}")
-        if char == separator and depth == 0:
-            parts.append(current)
-            current = ""
-        else:
-            current += char
-    if depth != 0:
-        raise ValueError(f"Unbalanced ( in {text!r}")
-    parts.append(current)
-    return parts
-
-
 def _unquote(value: str) -> str:
     value = value.strip()
     if value.startswith("(") and value.endswith(")"):
@@ -152,7 +129,7 @@ def _number_text(value: float) -> str:
 
 def parse_one(text: str) -> Condition:
     """One condition, or ValueError saying what is wrong with it."""
-    parts = _split(text.strip(), ":")
+    parts = split_outside_parentheses(text.strip(), ":")
     field = parts[0].strip()
     if not field:
         raise ValueError(f"Condition {text!r} names no field")
@@ -167,14 +144,16 @@ def parse_one(text: str) -> Condition:
         ) from error
     rest = ":".join(parts[2:])
     if operator is Operator.RANGE:
-        bounds = _split(rest, ":")
+        bounds = split_outside_parentheses(rest, ":")
         if len(bounds) != 2:
             raise ValueError(f"Condition {text!r}: a range is min:max")
         low, high = (_unquote(b) or None for b in bounds)
         return Condition(field, operator, low=low, high=high)
     if operator is Operator.PRESENT:
         raise ValueError(f"Condition {text!r}: write a bare field name instead")
-    values = tuple(_unquote(v) for v in _split(rest, ",") if v.strip())
+    values = tuple(
+        _unquote(v) for v in split_outside_parentheses(rest, ",") if v.strip()
+    )
     if not values:
         raise ValueError(f"Condition {text!r}: {operator} needs values")
     return Condition(field, operator, values)
@@ -184,10 +163,25 @@ def parse(texts: Iterable[str]) -> list[Condition]:
     """Every condition of the texts, each of which may hold several joined
     by ;. ValueError on the first that is wrong."""
     return [
-        parse_one(part) for text in texts for part in _split(text, ";") if part.strip()
+        parse_one(part)
+        for text in texts
+        for part in split_outside_parentheses(text, ";")
+        if part.strip()
     ]
 
 
 def keep(entries: Iterable[Entry], filters: list[Condition]) -> list[Entry]:
     """The entries that match every filter."""
     return [e for e in entries if all(c.matches(e.value(c.field)) for c in filters)]
+
+
+def parse_slices(texts: Iterable[str]) -> list[Condition]:
+    """The slices or groups of the texts. ValueError when one is not a valid
+    condition, or two are the same: each is a column of the answer, named by
+    its label."""
+    slices = parse(texts)
+    labels = [s.label for s in slices]
+    repeated = sorted({label for label in labels if labels.count(label) > 1})
+    if repeated:
+        raise ValueError(f"Sliced twice by {', '.join(repeated)}")
+    return slices

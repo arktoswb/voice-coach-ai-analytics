@@ -11,7 +11,12 @@ from app.core.config import (
     CsvConfig,
     SortOrder,
 )
-from app.services.metrics.aggregate import SIZE_COUNT, SIZE_DISTINCT, slice_options
+from app.services.metrics.aggregate import (
+    SIZE_COUNT,
+    SIZE_DISTINCT,
+    slice_options,
+    summarize,
+)
 from app.services.metrics.conditions import Operator, fill, keep, parse, parse_one
 from app.services.metrics.entry import Category, Entry, categorize
 from app.services.metrics.logs import LogsParams, create_logs
@@ -180,17 +185,28 @@ def test_table_slices_into_rows_and_sums_them_up() -> None:
     assert [r["key"]["agent"] for r in answer["rows"]] == ["create", "remake"]
     assert answer["total_entries"] == len(ENTRIES)
     # Not the time, not agent, already sliced by; ok is present or missing.
+    # latency has 3 numbers and one call without it.
     assert answer["slice_options"] == [
-        {"field": "ok", "values": 2},
-        {"field": "user_id", "values": 2},
+        {"field": "ok", "kind": "value", "values": 2},
+        {"field": "user_id", "kind": "value", "values": 2},
+        {"field": "latency", "kind": "number", "values": 4, "min": 50, "max": 300},
     ]
 
 
 def test_slice_options_come_from_the_filtered_entries_only() -> None:
     kept = keep(ENTRIES, parse(["agent:in:create"]))
-    # Both create calls have no ok and the same agent: only user_id varies.
-    assert slice_options(kept, []) == [{"field": "user_id", "values": 2}]
-    assert slice_options(kept, parse(["user_id"])) == []
+    # Both create calls have no ok and the same agent: user_id and latency
+    # vary.
+    assert slice_options(kept, []) == [
+        {"field": "user_id", "kind": "value", "values": 2},
+        {"field": "latency", "kind": "number", "values": 2, "min": 100, "max": 300},
+    ]
+    # A field sliced by already, by value or by a condition, is not offered.
+    taken = parse(["user_id", "latency:range:200:"])
+    assert slice_options(kept, taken) == []
+    # A metric with one number in every entry splits nothing.
+    same = [call("a", "create", NOW, 5), call("b", "create", NOW, 5)]
+    assert slice_options(same, []) == []
 
 
 def test_table_keeps_true_and_1_apart_as_filters_do() -> None:
@@ -471,3 +487,52 @@ def test_series_refuses_a_line_without_its_field() -> None:
             "time",
             None,
         )
+
+
+@pytest.mark.parametrize(
+    ("absent", "expected"),
+    [
+        (AbsentMetrics.NULLIFY, {"value": 1.5, "min": 0.0, "max": 4.0, "n": 4}),
+        (AbsentMetrics.ACCEPT_SUBSET, {"value": 3.0, "min": 2.0, "max": 4.0, "n": 2}),
+        (AbsentMetrics.ALL_OR_NOTHING, None),
+    ],
+)
+def test_a_metric_some_entries_lack(
+    absent: AbsentMetrics, expected: dict[str, float] | None
+) -> None:
+    entries = [
+        Entry("a", {}, {"x": 2.0, "all": 1.0}),
+        Entry("b", {}, {"x": 4.0, "all": 1.0}),
+        Entry("c", {}, {"all": 1.0}),
+        Entry("d", {}, {"all": 1.0}),
+    ]
+    metrics = summarize(entries, {}, absent, None, 6).metrics
+    # A metric every entry has is the same under each policy.
+    assert metrics["all"] == {"value": 1.0, "min": 1.0, "max": 1.0, "sum": 4.0, "n": 4}
+    if expected is None:
+        assert "x" not in metrics
+    else:
+        assert metrics["x"] == {**expected, "sum": 6.0}
+
+
+@pytest.mark.parametrize(
+    "slices", [["agent", "agent"], ["agent;  agent "], ["ok:in:1", "ok:in:(1)"]]
+)
+def test_a_table_or_logs_sliced_twice_by_the_same_is_refused(
+    slices: list[str],
+) -> None:
+    with pytest.raises(ValueError, match="Sliced twice"):
+        create_table(ENTRIES, CATEGORIES, TableParams(slices=slices), None, 2)
+    with pytest.raises(ValueError, match="Sliced twice"):
+        create_logs(ENTRIES, CATEGORIES, LogsParams(groups=slices), "time", None, 2)
+
+
+@pytest.mark.parametrize("days", [4, 5, 10**6, 10**12])
+def test_days_past_max_buckets_start_at_the_oldest_bucket(days: int) -> None:
+    params = SeriesParams(
+        buckets=Buckets(ORIGIN, DAY, NOW, days, max_buckets=4),
+        lines=[Line("Calls", Aggregate.COUNT)],
+    )
+    answer = create_series(ENTRIES, params, "time", None)
+    assert len(answer["buckets"]) == 4
+    assert answer["buckets"][-1] == NOW.replace(hour=0).isoformat()

@@ -12,6 +12,7 @@ from app.core.config import (
     REPO_ROOT,
     AppConfig,
     ConfigError,
+    LineParameter,
     Secrets,
     SeriesGraph,
     SeriesLine,
@@ -274,6 +275,7 @@ def test_a_view_filter_using_a_parameter_fails(configs_copy: Path) -> None:
     ("condition", "error"),
     [
         ("other_field:range:{p}:", "a value of f, not of other_field"),
+        ("f:in:a;other_field:range:{p}:", "a value of f, not of other_field"),
         ("f", "unused"),
         ("f:range:{q}:", "no parameter q"),
     ],
@@ -289,6 +291,16 @@ def test_a_parameter_is_a_value_of_its_metric_and_used(
     }
     with pytest.raises(ValidationError, match=error):
         SeriesLine.model_validate(line)
+
+
+def test_a_parameter_binds_to_its_own_condition_in_a_joined_text() -> None:
+    line = {
+        "label": "x",
+        "aggregate": "share",
+        "match": ["other_field:in:(a;b);f:range:{p}:"],
+        "parameters": [{"id": "p", "metric": "f", "value": 1}],
+    }
+    SeriesLine.model_validate(line)
 
 
 def test_lines_of_a_graph_have_unique_labels_but_may_share_parameter_ids() -> None:
@@ -321,3 +333,49 @@ def test_a_historic_group_by_may_not_take_a_field_of_every_entry(
     historic_config = config.historic.model_copy(update={"metrics": [clashing]})
     with pytest.raises(ConfigError, match="a field of every Historic Data entry"):
         store.check_config(config.model_copy(update={"historic": historic_config}))
+
+
+def test_a_menu_id_that_is_no_dashboard_id_fails_before_any_file_is_read(
+    configs_copy: Path,
+) -> None:
+    menu = configs_copy / DASHBOARDS_MENU
+    data = json.loads(menu.read_text())
+    data["dashboards"].append("../metrics")
+    menu.write_text(json.dumps(data))
+    with pytest.raises(ConfigError, match="lowercase-with-dashes"):
+        load_config(configs_copy, env_file=None)
+
+
+def test_a_distinct_line_without_field_needs_its_entity_distinct_field(
+    configs_copy: Path,
+) -> None:
+    path, data, view = _timeseries_view(configs_copy)
+    lines = view["graphs"][0]["lines"]
+    lines.append({"label": "distinct without field", "aggregate": "distinct"})
+    path.write_text(json.dumps(data))
+    metrics_path = configs_copy / "metrics.json"
+    metrics = json.loads(metrics_path.read_text())
+    metrics["entities"][view["entity"]]["distinct_field"] = None
+    metrics_path.write_text(json.dumps(metrics))
+    with pytest.raises(ConfigError, match="has no distinct_field"):
+        load_config(configs_copy, env_file=None)
+
+
+@pytest.mark.parametrize("value", [float("inf"), float("-inf"), float("nan")])
+def test_a_line_parameter_value_is_finite(value: float) -> None:
+    with pytest.raises(ValidationError, match="finite"):
+        LineParameter.model_validate({"id": "p", "metric": "f", "value": value})
+
+
+def test_a_view_sliced_twice_by_the_same_fails(configs_copy: Path) -> None:
+    menu = _menu(configs_copy)[1]
+    path, data, view = next(
+        (path, data, view)
+        for path, data in (_dashboard(configs_copy, id) for id in menu["dashboards"])
+        for view in data["views"]
+        if view.get("slices")
+    )
+    view["slices"] = [view["slices"][0]] * 2
+    path.write_text(json.dumps(data))
+    with pytest.raises(ConfigError, match="Sliced twice"):
+        store.check_config(load_config(configs_copy, env_file=None))

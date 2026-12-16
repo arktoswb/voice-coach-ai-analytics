@@ -5,8 +5,10 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 import httpx2
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.core.config import AppConfig, load_config
 from app.core.database import make_engine, make_session_factory, upgrade
@@ -67,6 +69,18 @@ def create_app(
         app.state.source_service,
         on_change=app.state.metrics_store.invalidate,
     )
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(
+        request: Request, error: RequestValidationError
+    ) -> JSONResponse:
+        # Where and why, without the input: it may be a number JSON cannot
+        # hold, such as Infinity.
+        detail = [
+            {key: e[key] for key in ("type", "loc", "msg") if key in e}
+            for e in error.errors()
+        ]
+        return JSONResponse(status_code=422, content={"detail": detail})
 
     app.add_middleware(
         CORSMiddleware,

@@ -21,7 +21,7 @@ from app.services.metrics.aggregate import (
     slice_options,
     summarize,
 )
-from app.services.metrics.conditions import keep, parse
+from app.services.metrics.conditions import keep, parse, parse_slices
 from app.services.metrics.entry import Category, Entry, Value, text
 
 
@@ -149,9 +149,10 @@ def create_table(
     distinct_field: str | None,
     precision: int,
 ) -> Table:
-    """ValueError when a filter or slice is not a valid condition."""
+    """ValueError when a filter or slice is not a valid condition, or a
+    slice is repeated."""
     filters = parse(params.filters)
-    slices = parse(params.slices)
+    slices = parse_slices(params.slices)
     kept = keep(entries, filters)
     rows = [
         Row(

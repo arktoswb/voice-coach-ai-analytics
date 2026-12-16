@@ -62,15 +62,27 @@ def make_engine(url: str) -> Engine:
     engine = create_engine(url, connect_args=connect_args)
     if sqlite:
         # SQLite checks foreign keys only when each connection turns them on.
+        # In WAL mode a reader keeps one snapshot through its transaction
+        # without blocking the feed's writes; a DB file keeps the mode.
         @event.listens_for(engine, "connect")
-        def _foreign_keys_on(dbapi_connection: Any, _: Any) -> None:
+        def _on_connect(dbapi_connection: Any, _: Any) -> None:
             dbapi_connection.execute("PRAGMA foreign_keys = ON")
+            dbapi_connection.execute("PRAGMA journal_mode = WAL")
 
     return engine
 
 
 def make_session_factory(engine: Engine) -> sessionmaker[Session]:
     return sessionmaker(bind=engine, expire_on_commit=False)
+
+
+def read_snapshot(db: Session) -> None:
+    """Make the session's queries, until it ends, read one state of the DB,
+    even if a commit lands between them. SQLite's driver starts no
+    transaction for a read by itself, so each query would read its own."""
+    connection = db.connection()
+    if connection.dialect.name == "sqlite":
+        connection.exec_driver_sql("BEGIN")
 
 
 def alembic_config() -> AlembicConfig:

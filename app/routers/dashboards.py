@@ -1,7 +1,7 @@
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, FiniteFloat
 
 from app.core.config import DashboardEntry, TimeseriesView
 from app.core.database import utc_now
@@ -38,7 +38,7 @@ class SeriesRequest(BaseModel):
     days: int | None = Field(default=None, ge=1)
     # Values of the lines' parameters: by graph id, then line label, then
     # parameter id. One left out keeps its value from the config.
-    parameters: dict[str, dict[str, dict[str, float]]] = {}
+    parameters: dict[str, dict[str, dict[str, FiniteFloat]]] = {}
 
 
 class SeriesResponse(BaseModel):

@@ -21,9 +21,10 @@ from sqlalchemy import JSON
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import AppConfig, ConfigError, MetricsEntity, TimeseriesView
+from app.core.database import read_snapshot
 from app.models import TelemetryEvent
 from app.services.change_feed.entities import table_of
-from app.services.metrics.conditions import fill, parse
+from app.services.metrics.conditions import fill, parse, parse_slices
 from app.services.metrics.entry import Category, Entry, categorize, field_names
 from app.services.metrics.loaders import LOADERS, historic
 
@@ -66,6 +67,7 @@ def check_config(config: AppConfig) -> None:
             )
     for dashboard in config.dashboards.dashboards:
         for view in dashboard.views:
+            slices: list[str] = []
             if isinstance(view, TimeseriesView):
                 texts = list(view.filters)
                 for graph in view.graphs:
@@ -74,9 +76,10 @@ def check_config(config: AppConfig) -> None:
                         texts += [fill(t, defaults) for t in line.conditions()]
             else:
                 texts = list(view.filters)
-                texts += getattr(view, "slices", []) + getattr(view, "groups", [])
+                slices = getattr(view, "slices", []) + getattr(view, "groups", [])
             try:
                 parse(texts)
+                parse_slices(slices)
             except ValueError as error:
                 raise ConfigError(
                     f"dashboards/{dashboard.id}.json, view {view.id}: {error}"
@@ -115,6 +118,8 @@ class MetricsStore:
         if found is not None:
             return found
         with self._session_factory() as db:
+            # A loader runs several queries: all see the same data.
+            read_snapshot(db)
             entries = LOADERS[entity](db, self._config)
         entries.sort(
             key=lambda e: str(e.metadata.get(settings.time_field, "")), reverse=True

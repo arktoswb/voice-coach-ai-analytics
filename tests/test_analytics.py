@@ -2,6 +2,7 @@
 entity's table, CSV, schema, logs, entry and time series, every configured
 view, and the store that keeps answers until the next ingest."""
 
+import json
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -21,6 +22,7 @@ from app.core.config import (
     parameters_in,
 )
 from app.services.metrics.aggregate import SIZE_COUNT
+from app.services.metrics.conditions import fill
 from tests.services.fake_feed import (
     FakeFeed,
     agent_call,
@@ -242,9 +244,18 @@ def test_a_viewer_changes_a_lines_parameter(
     ):
         response = client.post(path, json={"parameters": wrong})
         assert response.status_code == 400
+    # JSON has no such numbers, but the parser reads them.
+    for raw in ("Infinity", "-Infinity", "NaN", "1e999"):
+        body = json.dumps({"parameters": {graph: {line.label: {name: 0}}}})
+        response = client.post(
+            path,
+            content=body.replace(": 0}", f": {raw}}}"),
+            headers={"Content-Type": "application/json"},
+        )
+        assert response.status_code == 422
 
 
-def test_historic_data_offers_only_its_metrics_group_field_to_slice_by(
+def test_historic_data_offers_only_its_group_field_and_count_to_slice_by(
     client: TestClient, analytics_config: AppConfig
 ) -> None:
     entity = next(
@@ -259,12 +270,17 @@ def test_historic_data_offers_only_its_metrics_group_field_to_slice_by(
             f"/analytics/{entity}/slices",
             {"filters": [f"metric:in:{metric.id}"]},
         )
-        fields = [o["field"] for o in answer["slice_options"]]
+        options = answer["slice_options"]
+        # Values to slice by: only the metric's group field, if any.
+        fields = [o["field"] for o in options if o["kind"] == "value"]
         if metric.group_by is None:
             assert fields == [], metric.id
         else:
             assert set(fields) <= {metric.group_by}, metric.id
             offered[metric.id] = fields
+        # Numbers to slice by a condition: only the count.
+        numbers = {o["field"] for o in options if o["kind"] == "number"}
+        assert numbers <= {"count"}, metric.id
     # The fake feed has more than one theme on a frozen day.
     assert any(offered.values())
 
@@ -306,6 +322,75 @@ def test_timeseries_of_an_entity(client: TestClient) -> None:
     )
     assert sum(answer["lines"][0]["values"]) == 2
     assert len(answer["buckets"]) == len(answer["lines"][0]["values"])
+
+
+def test_an_entity_series_line_fills_in_its_parameters(
+    client: TestClient, analytics_config: AppConfig
+) -> None:
+    dashboard, view, _, line, name = _parameter_line(analytics_config)
+    entity = next(
+        v.entity
+        for d in analytics_config.dashboards.dashboards
+        if d.id == dashboard
+        for v in d.views
+        if v.id == view
+    )
+    # Every call reaches a threshold of 0.
+    value = 0.0
+    line = line.model_copy(
+        update={
+            "parameters": [
+                p.model_copy(update={"value": value}) if p.id == name else p
+                for p in line.parameters
+            ]
+        }
+    )
+
+    def values(line: SeriesLine) -> list[Any]:
+        answer = post(
+            client,
+            f"/analytics/{entity}/timeseries",
+            {"granularity": "day", "lines": [line.model_dump(mode="json")]},
+        )
+        return [shown["values"] for shown in answer["lines"]]
+
+    written = line.model_copy(
+        update={
+            "parameters": [],
+            "filters": [fill(t, {name: value}) for t in line.filters],
+            "match": [fill(t, {name: value}) for t in line.match],
+        }
+    )
+    assert values(line) == values(written)
+    assert any(v for shown in values(line) for v in shown)
+
+
+def test_days_too_far_back_for_a_date_answer_the_most_buckets(
+    client: TestClient, analytics_config: AppConfig
+) -> None:
+    days = 10**12
+    most = analytics_config.metrics.time_series.max_buckets
+    answer = post(
+        client,
+        "/analytics/users/timeseries",
+        {
+            "granularity": "day",
+            "days": days,
+            "lines": [{"label": "Signups", "aggregate": "count"}],
+        },
+    )
+    assert len(answer["buckets"]) == most
+    dashboard, view = next(
+        (d.id, v.id)
+        for d in analytics_config.dashboards.dashboards
+        for v in d.views
+        if isinstance(v, TimeseriesView)
+    )
+    answer = post(
+        client, f"/dashboards/{dashboard}/views/{view}/series", {"days": days}
+    )
+    assert answer["days"] == days
+    assert all(len(g["buckets"]) <= most for g in answer["graphs"])
 
 
 def test_wrong_requests_answer_400_or_404(client: TestClient) -> None:

@@ -39,7 +39,7 @@ from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Any
 
-from app.core.config import Aggregate
+from app.core.config import DISTINCT_AGGREGATES, Aggregate
 from app.services.metrics.conditions import keep, parse
 from app.services.metrics.entry import Entry, text
 
@@ -51,8 +51,6 @@ NEEDS_FIELD = {
     Aggregate.MAX,
     Aggregate.PERCENTILE,
 }
-# Aggregates of distinct values, by default of the entity's distinct field.
-DISTINCT = {Aggregate.DISTINCT, Aggregate.RETURNING, Aggregate.RETENTION}
 
 
 class SliceKind(StrEnum):
@@ -98,6 +96,17 @@ class Buckets:
     def start(self, index: int) -> datetime:
         return self.origin + timedelta(seconds=index * self.seconds)
 
+    def window_start(self, end: datetime) -> int | None:
+        """The first bucket of the days ending at end, at most max_buckets
+        back. None without days. A window past max_buckets is not computed
+        as a date, which may lie before year 1."""
+        if self.days is None:
+            return None
+        oldest = self.index(end) - self.max_buckets + 1
+        if self.days * 86400 >= self.max_buckets * self.seconds:
+            return oldest
+        return max(self.index(end - timedelta(days=self.days)), oldest)
+
 
 @dataclass(frozen=True)
 class SeriesParams:
@@ -130,7 +139,7 @@ def _value(entries: list[Entry], previous: list[Entry], line: Line) -> float | N
         return len(keep(entries, parse(line.match))) / len(entries)
     assert line.field is not None
     name = line.field
-    if line.aggregate in DISTINCT:
+    if line.aggregate in DISTINCT_AGGREGATES:
         now = {text(e.value(name)) for e in entries} - {None}
         if line.aggregate is Aggregate.DISTINCT:
             return float(len(now))
@@ -188,14 +197,13 @@ def create_series(
             return {"buckets": [], "lines": []}
         end = max(t for t, _ in timed)
     last = buckets.index(end)
-    if buckets.days is not None:
-        first = buckets.index(end - timedelta(days=buckets.days))
-    else:
+    first = buckets.window_start(end)
+    if first is None:
         first = min((buckets.index(t) for t, _ in timed), default=last)
     first = max(first, last - buckets.max_buckets + 1)
     lines: list[dict[str, Any]] = []
     for line in params.lines:
-        if line.aggregate in DISTINCT and line.field is None:
+        if line.aggregate in DISTINCT_AGGREGATES and line.field is None:
             line = replace(line, field=distinct_field)
         needs_field = line.aggregate not in (Aggregate.COUNT, Aggregate.SHARE)
         if needs_field and line.field is None:

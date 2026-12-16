@@ -2,7 +2,7 @@
 logs, one entry, time series, and the series of a timeseries view."""
 
 from dataclasses import asdict
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Any
 
 from app.core.config import AppConfig, SeriesEnd, SeriesLine, TimeseriesView
@@ -120,7 +120,7 @@ def _series_plan(
     )
     # The answer changes with now only when the first or the last bucket
     # changes.
-    first = None if days is None else buckets.index(now - timedelta(days=days))
+    first = buckets.window_start(now)
     key = {
         "filters": filters,
         "granularity": granularity,
@@ -148,7 +148,8 @@ def series(
     now: datetime,
 ) -> dict[str, Any]:
     """ValueError when the granularity is unknown or a filter is not a valid
-    condition."""
+    condition. A line's parameters take the values it gives them."""
+    lines = [_filled(line, line.defaults()) for line in lines]
     params, key = _series_plan(
         store, config, entity, filters, granularity, days, lines, now
     )
