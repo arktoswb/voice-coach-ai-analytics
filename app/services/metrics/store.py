@@ -14,7 +14,7 @@ import json
 import threading
 from collections import OrderedDict
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, is_dataclass
 from typing import Any
 
 from sqlalchemy import JSON
@@ -86,6 +86,21 @@ def check_config(config: AppConfig) -> None:
                 ) from error
 
 
+BYTES_PER_MEGABYTE = 1024 * 1024
+
+
+def _plain(value: Any) -> Any:
+    if is_dataclass(value) and not isinstance(value, type):
+        return asdict(value)
+    return str(value)
+
+
+def answer_size(answer: Any) -> int:
+    """The size of an answer as JSON, in bytes: about what keeping it costs,
+    whatever entity or request it comes from."""
+    return len(json.dumps(answer, default=_plain).encode())
+
+
 class MetricsStore:
     def __init__(
         self, config: AppConfig, session_factory: sessionmaker[Session]
@@ -95,7 +110,10 @@ class MetricsStore:
         self._lock = threading.Lock()
         self._generation = 0
         self._datasets: dict[str, Dataset] = {}
-        self._results: OrderedDict[str, Any] = OrderedDict()
+        # By request: the answer and its size in bytes, least recently used
+        # first.
+        self._results: OrderedDict[str, tuple[Any, int]] = OrderedDict()
+        self._size = 0
 
     def invalidate(self) -> None:
         """Drop every entry and answer: the analytics data changed."""
@@ -103,6 +121,7 @@ class MetricsStore:
             self._generation += 1
             self._datasets.clear()
             self._results.clear()
+            self._size = 0
 
     def settings(self, entity: str) -> MetricsEntity:
         settings = self._config.metrics.entities.get(entity)
@@ -138,23 +157,34 @@ class MetricsStore:
     def answer[T](
         self, kind: str, entity: str, request: Any, compute: Callable[[], T]
     ) -> T:
-        """The kept answer to this request, or compute and keep it. request
-        must be JSON."""
+        """The kept answer to this request, or compute and keep it while the
+        kept answers fit in the cache's size. request must be JSON."""
         key = json.dumps([kind, entity, request], sort_keys=True, default=str)
         with self._lock:
             if key in self._results:
                 self._results.move_to_end(key)
-                found: T = self._results[key]
+                found: T = self._results[key][0]
                 return found
             generation = self._generation
         result = compute()
-        most = self._config.metrics.cache.max_results
+        most = self._config.metrics.cache.max_megabytes * BYTES_PER_MEGABYTE
+        size = answer_size(result)
         with self._lock:
-            if generation == self._generation and most > 0:
-                self._results[key] = result
-                while len(self._results) > most:
-                    self._results.popitem(last=False)
+            if generation != self._generation or size > most:
+                return result
+            if key in self._results:
+                # Computed meanwhile by another request.
+                self._size -= self._results.pop(key)[1]
+            self._results[key] = (result, size)
+            self._size += size
+            while self._size > most:
+                self._size -= self._results.popitem(last=False)[1][1]
         return result
+
+    def answers_size(self) -> int:
+        """The size in bytes of the kept answers."""
+        with self._lock:
+            return self._size
 
     def fields(self, entity: str) -> dict[str, Any]:
         """The entity's fields: metadata with their categories, and metrics."""

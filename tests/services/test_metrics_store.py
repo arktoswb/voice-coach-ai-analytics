@@ -1,4 +1,5 @@
-"""The metrics store over a DB file: a loader reads one state of the DB."""
+"""The metrics store: a loader reads one state of the DB, and answers are
+kept up to the cache's size."""
 
 import pytest
 from sqlalchemy import text
@@ -8,7 +9,8 @@ from app.core.config import AppConfig
 from app.core.database import make_engine, make_session_factory
 from app.services.metrics.entry import Entry
 from app.services.metrics.loaders import LOADERS
-from app.services.metrics.store import MetricsStore
+from app.services.metrics.store import BYTES_PER_MEGABYTE, MetricsStore, answer_size
+from app.services.metrics.table import TableParams, create_table
 
 
 def test_a_loader_sees_no_commit_landing_between_its_queries(
@@ -37,3 +39,66 @@ def test_a_loader_sees_no_commit_landing_between_its_queries(
     with factory() as db:
         assert db.execute(count).scalar_one() == 1
     engine.dispose()
+
+
+def _store(config: AppConfig, megabytes: float) -> MetricsStore:
+    metrics = config.metrics
+    cache = metrics.cache.model_copy(update={"max_megabytes": megabytes})
+    metrics = metrics.model_copy(update={"cache": cache})
+    engine = make_engine(config.database.resolved_url)
+    return MetricsStore(
+        config.model_copy(update={"metrics": metrics}), make_session_factory(engine)
+    )
+
+
+def _answer(text: str) -> dict[str, str]:
+    """An answer of about 10 kB."""
+    return {"text": text * 10_000}
+
+
+def test_answers_are_kept_up_to_the_cache_size_least_recent_dropped_first(
+    config: AppConfig,
+) -> None:
+    size = answer_size(_answer("a"))
+    store = _store(config, 2.5 * size / BYTES_PER_MEGABYTE)
+    computed: list[str] = []
+
+    def ask(name: str) -> None:
+        def compute() -> dict[str, str]:
+            computed.append(name)
+            return _answer(name)
+
+        assert store.answer("kind", "entity", name, compute) == _answer(name)
+
+    ask("a")
+    ask("b")
+    ask("a")
+    assert computed == ["a", "b"]
+    assert store.answers_size() == 2 * size
+    # A third does not fit: b, used least recently, goes.
+    ask("c")
+    ask("a")
+    ask("b")
+    assert computed == ["a", "b", "c", "b"]
+    assert store.answers_size() <= 2.5 * size
+    store.invalidate()
+    assert store.answers_size() == 0
+
+
+@pytest.mark.parametrize("megabytes", [0, 0.001])
+def test_an_answer_bigger_than_the_cache_is_not_kept(
+    config: AppConfig, megabytes: float
+) -> None:
+    store = _store(config, megabytes)
+    store.answer("kind", "entity", "a", lambda: _answer("a"))
+    assert store.answers_size() == 0
+
+
+def test_a_table_answer_is_measured_by_its_rows(config: AppConfig) -> None:
+    def table_size(rows: int) -> int:
+        entries = [Entry(str(i), {"user_id": str(i)}, {"n": 1.0}) for i in range(rows)]
+        params = TableParams(slices=["user_id"])
+        return answer_size(create_table(entries, {}, params, None, 2))
+
+    # Each row adds to the size, beside what every table has.
+    assert table_size(100) > 20 * table_size(1)

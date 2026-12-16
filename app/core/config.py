@@ -472,7 +472,8 @@ class AgentCallEntries(_Model):
 
 class ResultCache(_Model):
     description: str
-    max_results: int = Field(ge=0)
+    # The most the kept answers may take together, measured as JSON.
+    max_megabytes: float = Field(ge=0)
 
 
 class CsvConfig(_Model):

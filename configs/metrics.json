@@ -3,8 +3,8 @@
   "round_precision": 2,
   "user_prefix": "user",
   "cache": {
-    "description": "Entries and answers are kept in memory until the next pull that changes the analytics data. max_results: the most answers kept; the least recently used goes first. 0 keeps none.",
-    "max_results": 256
+    "description": "Each entity's entries are kept in memory whole, and the answers computed from them up to a size, until the next pull that changes the analytics data. max_megabytes: the most the kept answers may take together, measured as their JSON; Python holds them in a few times more memory. When over, the least recently used answers go first; an answer bigger than all of it is not kept. 0 keeps none.",
+    "max_megabytes": 256
   },
   "logs_page": {
     "description": "How many entries, or groups of entries, one logs answer holds: default when the request gives none, and the most it may ask for.",

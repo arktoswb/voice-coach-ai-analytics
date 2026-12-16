@@ -11,7 +11,7 @@ Work in progress. Today it has:
 - Dashboards defined in `configs/dashboards/`, one file each, in the order of `menu.json`. Each view names its entity, columns, slices or groups, default filters, and for time series the graphs and their lines. `POST /dashboards/<dashboard>/views/<view>/series` answers all graphs of a time series view, with the viewer's values of its lines' parameters, such as the slow call threshold. Agent calls have A/B logs, a control call next to its variant calls, and A/B results by experiment and variant.
 - A dashboard with a menu of the configured dashboards. The views themselves come next.
 
-Built for small data. Each entity's entries are loaded whole into memory, and every request computes over all of them in Python. Entries and answers stay in memory until the next pull that changes the data, so repeated requests answer at once, but expect views to slow down once an entity holds thousands of entries. A real product would aggregate in the DB or send events to a third-party analytics tool.
+Built for small data. Each entity's entries are loaded whole into memory, and every request computes over all of them in Python. Entries, and answers up to a size set in `configs/metrics.json`, stay in memory until the next pull that changes the data, so repeated requests answer at once, but expect views to slow down once an entity holds thousands of entries. A real product would aggregate in the DB or send events to a third-party analytics tool.
 
 See [REPO_ARCHITECTURE.md](REPO_ARCHITECTURE.md) for where everything goes.
 
