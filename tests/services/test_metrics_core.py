@@ -3,6 +3,7 @@ series."""
 
 import csv
 import io
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -395,6 +396,13 @@ def test_share_is_the_part_of_the_entries_that_match() -> None:
     assert answer["lines"][0]["values"] == [None, 1, 0, 1]  # type: ignore[index]
 
 
+def test_a_share_needs_its_min_denominator_of_entries() -> None:
+    line = Line("Fast", Aggregate.SHARE, match=["latency:range::100"])
+    answer = series([replace(line, min_denominator=2)])
+    # Only the bucket of 2 calls has enough of them.
+    assert answer["lines"][0]["values"] == [None, None, 0, None]  # type: ignore[index]
+
+
 def test_fill_puts_in_parameter_values() -> None:
     assert fill("latency:range:{limit}:", {"limit": 15000.0}) == "latency:range:15000:"
     assert fill("x:in:{a},{b}", {"a": 1.5, "b": -2.0}) == "x:in:1.5,-2"
@@ -433,8 +441,8 @@ def test_series_counts_distinct_returning_and_retention() -> None:
         [
             Line("Users", Aggregate.DISTINCT),
             Line("Returning", Aggregate.RETURNING),
-            Line("Retention", Aggregate.RETENTION, min_previous=1),
-            Line("Strict", Aggregate.RETENTION, min_previous=2),
+            Line("Retention", Aggregate.RETENTION, min_denominator=1),
+            Line("Strict", Aggregate.RETENTION, min_denominator=2),
         ]
     )
     values = [line["values"] for line in answer["lines"]]  # type: ignore[attr-defined]

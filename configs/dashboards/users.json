@@ -257,9 +257,9 @@
           "description": "Of the users active the week before, the share active again this week. The other lines count only activity some time after a user signed up, leaving out users who tried the app once and left.",
           "granularity": "week",
           "lines": [
-            {"label": "Retention", "aggregate": "retention", "field": "user_id", "min_previous": 3},
-            {"label": "Active > 1h after signup", "aggregate": "retention", "field": "user_id", "min_previous": 3, "filters": ["user/hours_since_signup:range:{min_hours}:"], "parameters": [{"id": "min_hours", "metric": "user/hours_since_signup", "value": 1}]},
-            {"label": "Active > 1d after signup", "aggregate": "retention", "field": "user_id", "min_previous": 3, "filters": ["user/days_since_signup:range:{min_days}:"], "parameters": [{"id": "min_days", "metric": "user/days_since_signup", "value": 1}]}
+            {"label": "Retention", "aggregate": "retention", "field": "user_id", "min_denominator": 3},
+            {"label": "Active > 1h after signup", "aggregate": "retention", "field": "user_id", "min_denominator": 3, "filters": ["user/hours_since_signup:range:{min_hours}:"], "parameters": [{"id": "min_hours", "metric": "user/hours_since_signup", "value": 1}]},
+            {"label": "Active > 1d after signup", "aggregate": "retention", "field": "user_id", "min_denominator": 3, "filters": ["user/days_since_signup:range:{min_days}:"], "parameters": [{"id": "min_days", "metric": "user/days_since_signup", "value": 1}]}
           ]
         }
       ]
@@ -347,12 +347,17 @@
     {
       "id": "sessions",
       "title": "Sessions",
-      "description": "Telemetry sessions, one entry each: one visit of a client, by session_id, with its user, client system, time span and events, newest first.",
+      "description": "Telemetry sessions, newest first: each one visit of a client, by session_id, with its user, client system, time span, the screens it went through, and its events as a timeline.",
       "type": "logs",
       "entity": "telemetry_events",
       "filters": ["session_id"],
       "groups": ["session_id"],
-      "columns": ["time_server", "event", "emitter", "before/screen", "after/screen"]
+      "columns": ["event", "emitter", "before/screen", "after/screen"],
+      "timeline": {
+        "header": ["user/name", "client/device_type", "client/os", "client/browser", "client_version"],
+        "path": ["before/screen", "after/screen"],
+        "inline_prefixes": ["data/", "after/player_state"]
+      }
     }
   ]
 }

@@ -1,0 +1,108 @@
+// How values are shown.
+
+const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+
+export function isTimestamp(value: unknown): value is string {
+  return typeof value === "string" && value.length <= 40 && TIMESTAMP.test(value);
+}
+
+const dateTime = new Intl.DateTimeFormat(undefined, {
+  month: "short",
+  day: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+const dateOnly = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+const dateYear = new Intl.DateTimeFormat(undefined, {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+});
+const timeOnly = new Intl.DateTimeFormat(undefined, {
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+});
+
+export function formatTime(value: string): string {
+  return dateTime.format(new Date(value));
+}
+
+export function formatClock(value: string): string {
+  return timeOnly.format(new Date(value));
+}
+
+export function formatDay(value: string, withYear = false): string {
+  return (withYear ? dateYear : dateOnly).format(new Date(value));
+}
+
+export function formatNumber(value: number): string {
+  if (Math.abs(value) >= 10_000) {
+    return new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(
+      value,
+    );
+  }
+  return new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(value);
+}
+
+export function formatPercent(value: number): string {
+  return new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 1 }).format(
+    value,
+  );
+}
+
+export function formatValue(value: unknown): string {
+  if (value === null || value === undefined) {
+    return "";
+  }
+  if (typeof value === "number") {
+    return formatNumber(value);
+  }
+  if (isTimestamp(value)) {
+    return formatTime(value);
+  }
+  if (typeof value === "object") {
+    return JSON.stringify(value);
+  }
+  return String(value);
+}
+
+// A span of time, such as 1h 5m or 2m 30s.
+export function formatDuration(ms: number): string {
+  const seconds = Math.round(ms / 1000);
+  if (seconds < 60) {
+    return `${seconds}s`;
+  }
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) {
+    return `${minutes}m ${seconds % 60}s`;
+  }
+  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+}
+
+// The offset of a time from a start, as +m:ss or +h:mm:ss.
+export function formatOffset(ms: number): string {
+  const total = Math.max(0, Math.round(ms / 1000));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = String(total % 60).padStart(2, "0");
+  return hours > 0
+    ? `+${hours}:${String(minutes).padStart(2, "0")}:${seconds}`
+    : `+${minutes}:${seconds}`;
+}
+
+// How long ago a time was, as a phrase.
+export function formatAgo(value: string, now: number): string {
+  const minutes = Math.floor((now - new Date(value).getTime()) / 60_000);
+  if (minutes < 1) {
+    return "just now";
+  }
+  if (minutes < 60) {
+    return `${minutes} minute${minutes === 1 ? "" : "s"} ago`;
+  }
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48) {
+    return `${hours} hour${hours === 1 ? "" : "s"} ago`;
+  }
+  return `${Math.floor(hours / 24)} days ago`;
+}

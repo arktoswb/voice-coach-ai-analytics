@@ -16,14 +16,14 @@ bucket, one aggregate of them:
   bucket without values.
 - share: the share of the entries that match the line's match conditions,
   such as calls slower than a threshold among all calls. Null in a bucket
-  without entries.
+  with fewer than min_denominator entries, or none.
 - percentile: the given percentile of a numeric field, interpolated between
   the two nearest values, such as 50 for the median. Unlike the mean, a few
   outliers barely move it. Null in a bucket without values.
 - distinct: the number of different values of a field, such as users.
 - returning: how many of those values were also in the bucket before.
 - retention: returning divided by the bucket before's distinct, or null when
-  the bucket before had fewer than min_previous values.
+  the bucket before had fewer than min_denominator values, or none.
 
 A line with slice_field becomes one line per value of that field, the most
 frequent first. Past max_slices, the rest are summed up as one more line.
@@ -73,7 +73,8 @@ class Line:
     field: str | None = None
     filters: list[str] = default(default_factory=list)
     slice_field: str | None = None
-    min_previous: int = 1
+    # share and retention: the least denominator a bucket needs for a value.
+    min_denominator: int = 1
     # percentile only, from 0 to 100.
     percentile: float | None = None
     # share only: the conditions an entry matches to count.
@@ -135,7 +136,7 @@ def _value(entries: list[Entry], previous: list[Entry], line: Line) -> float | N
     if line.aggregate is Aggregate.COUNT:
         return float(len(entries))
     if line.aggregate is Aggregate.SHARE:
-        if not entries:
+        if not entries or len(entries) < line.min_denominator:
             return None
         return len(keep(entries, parse(line.match))) / len(entries)
     assert line.field is not None
@@ -148,7 +149,7 @@ def _value(entries: list[Entry], previous: list[Entry], line: Line) -> float | N
         returning = len(now & before)
         if line.aggregate is Aggregate.RETURNING:
             return float(returning)
-        if len(before) < line.min_previous or not before:
+        if len(before) < line.min_denominator or not before:
             return None
         return returning / len(before)
     numbers = [

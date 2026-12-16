@@ -234,9 +234,9 @@ def test_flatten_takes_only_json_fields_of_telemetry(
         {"label": "x", "aggregate": "percentile", "field": "f"},
         {"label": "x", "aggregate": "mean", "field": "f", "percentile": 50},
         {"label": "x", "aggregate": "percentile", "field": "f", "percentile": 101},
-        {"label": "x", "aggregate": "retention", "field": "f"},
-        {"label": "x", "aggregate": "distinct", "field": "f", "min_previous": 3},
-        {"label": "x", "aggregate": "retention", "field": "f", "min_previous": 0},
+        {"label": "x", "aggregate": "distinct", "field": "f", "min_denominator": 3},
+        {"label": "x", "aggregate": "mean", "field": "f", "min_denominator": 3},
+        {"label": "x", "aggregate": "retention", "field": "f", "min_denominator": 0},
     ],
 )
 def test_lines_need_their_aggregates_settings_and_only_they_have_them(
@@ -382,3 +382,18 @@ def test_a_view_sliced_twice_by_the_same_fails(configs_copy: Path) -> None:
     path.write_text(json.dumps(data))
     with pytest.raises(ConfigError, match="Sliced twice"):
         store.check_config(load_config(configs_copy, env_file=None))
+
+
+def test_a_logs_timeline_needs_groups(configs_copy: Path) -> None:
+    menu = _menu(configs_copy)[1]
+    path, data, view = next(
+        (path, data, view)
+        for path, data in (_dashboard(configs_copy, id) for id in menu["dashboards"])
+        for view in data["views"]
+        if view["type"] == "logs"
+    )
+    view["timeline"] = {"header": [], "path": [], "inline_prefixes": []}
+    view["groups"] = []
+    path.write_text(json.dumps(data))
+    with pytest.raises(ConfigError, match="timeline needs groups"):
+        load_config(configs_copy, env_file=None)

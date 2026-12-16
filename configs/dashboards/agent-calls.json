@@ -24,22 +24,22 @@
         {
           "id": "failure-rate",
           "title": "Failure rate",
-          "description": "Share of each agent's calls that day that did not succeed.",
+          "description": "Share of each agent's calls that day that did not succeed. Days with fewer than min_denominator calls show no value.",
           "granularity": "day",
           "lines": [
-            {"label": "Failure rate", "aggregate": "mean", "field": "failed", "slice_field": "agent"}
+            {"label": "Failure rate", "aggregate": "share", "match": ["failed:in:1"], "min_denominator": 5, "slice_field": "agent"}
           ]
         },
         {
           "id": "slow-rate",
           "title": "Slow call rate",
-          "description": "Share of each agent's succeeded calls that day that took long.",
+          "description": "Share of each agent's succeeded calls that day that took long. Days with fewer than min_denominator succeeded calls show no value.",
           "granularity": "day",
           "lines": [
-            {"label": "> 4s", "aggregate": "share", "filters": ["failed:in:0"], "match": ["latency_ms:range:{slow_latency_ms}:"], "parameters": [{"id": "slow_latency_ms", "metric": "latency_ms", "value": 4000}], "slice_field": "agent"},
-            {"label": "> 7s", "aggregate": "share", "filters": ["failed:in:0"], "match": ["latency_ms:range:{slow_latency_ms}:"], "parameters": [{"id": "slow_latency_ms", "metric": "latency_ms", "value": 7000}], "slice_field": "agent"},
-            {"label": "> 14s", "aggregate": "share", "filters": ["failed:in:0"], "match": ["latency_ms:range:{slow_latency_ms}:"], "parameters": [{"id": "slow_latency_ms", "metric": "latency_ms", "value": 14000}], "slice_field": "agent"},
-            {"label": "> 24s", "aggregate": "share", "filters": ["failed:in:0"], "match": ["latency_ms:range:{slow_latency_ms}:"], "parameters": [{"id": "slow_latency_ms", "metric": "latency_ms", "value": 24000}], "slice_field": "agent"}
+            {"label": "> 4s", "aggregate": "share", "min_denominator": 5, "filters": ["failed:in:0"], "match": ["latency_ms:range:{slow_latency_ms}:"], "parameters": [{"id": "slow_latency_ms", "metric": "latency_ms", "value": 4000}], "slice_field": "agent"},
+            {"label": "> 7s", "aggregate": "share", "min_denominator": 5, "filters": ["failed:in:0"], "match": ["latency_ms:range:{slow_latency_ms}:"], "parameters": [{"id": "slow_latency_ms", "metric": "latency_ms", "value": 7000}], "slice_field": "agent"},
+            {"label": "> 14s", "aggregate": "share", "min_denominator": 5, "filters": ["failed:in:0"], "match": ["latency_ms:range:{slow_latency_ms}:"], "parameters": [{"id": "slow_latency_ms", "metric": "latency_ms", "value": 14000}], "slice_field": "agent"},
+            {"label": "> 24s", "aggregate": "share", "min_denominator": 5, "filters": ["failed:in:0"], "match": ["latency_ms:range:{slow_latency_ms}:"], "parameters": [{"id": "slow_latency_ms", "metric": "latency_ms", "value": 24000}], "slice_field": "agent"}
           ]
         },
         {

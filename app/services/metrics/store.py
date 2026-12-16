@@ -12,6 +12,7 @@ answers with what it read, but does not keep it.
 
 import json
 import threading
+import uuid
 from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, is_dataclass
@@ -120,6 +121,9 @@ class MetricsStore:
         # first.
         self._results: OrderedDict[str, tuple[Any, int]] = OrderedDict()
         self._size = 0
+        # Tells this store's data versions from those of a store before a
+        # restart.
+        self._started = uuid.uuid4().hex[:8]
 
     def invalidate(self) -> None:
         """Drop every entry and answer: the analytics data changed."""
@@ -128,6 +132,13 @@ class MetricsStore:
             self._datasets.clear()
             self._results.clear()
             self._size = 0
+
+    @property
+    def data_version(self) -> str:
+        """Changes whenever the analytics data does: a dashboard that saw
+        another version reloads its view."""
+        with self._lock:
+            return f"{self._started}-{self._generation}"
 
     def settings(self, entity: str) -> MetricsEntity:
         settings = self._config.metrics.entities.get(entity)

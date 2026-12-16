@@ -2,6 +2,10 @@
 
 import { useParams } from "next/navigation";
 
+import { Frame } from "@/components/Frame";
+import { LogsView } from "@/components/logs/LogsView";
+import { TableView } from "@/components/table/TableView";
+import { TimeseriesView } from "@/components/timeseries/TimeseriesView";
 import { useDashboards } from "@/lib/useDashboards";
 
 export default function ViewPage() {
@@ -9,21 +13,28 @@ export default function ViewPage() {
   const { data, error } = useDashboards();
 
   if (!data) {
-    return error ? <p className="text-sm text-rose-700">{error}</p> : null;
+    return (
+      <Frame title="Loading">{error && <p className="p-4 text-sm text-red-600">{error}</p>}</Frame>
+    );
   }
   const dashboard = data.dashboards.find((d) => d.id === params.dashboard);
   const view = dashboard?.views.find((v) => v.id === params.view);
   if (!dashboard || !view) {
-    return <p className="text-sm text-rose-700">No view {params.dashboard}/{params.view}.</p>;
+    return (
+      <Frame title="Not found">
+        <p className="p-4 text-sm text-red-600">
+          No view {params.dashboard}/{params.view}.
+        </p>
+      </Frame>
+    );
   }
-  return (
-    <div className="space-y-2">
-      <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{dashboard.title}</p>
-      <h1 className="text-xl font-semibold">{view.title}</h1>
-      <p className="text-slate-600">{view.description}</p>
-      <p className="text-sm text-slate-500">
-        A {view.type} view of {view.entity}. The backend serves its data at /analytics/{view.entity}/.
-      </p>
-    </div>
-  );
+  // Keyed by view, so nothing of one view's state carries into another.
+  const key = `${dashboard.id}/${view.id}`;
+  if (view.type === "timeseries") {
+    return <TimeseriesView key={key} dashboard={dashboard} view={view} />;
+  }
+  if (view.type === "table") {
+    return <TableView key={key} dashboard={dashboard} view={view} />;
+  }
+  return <LogsView key={key} dashboard={dashboard} view={view} />;
 }

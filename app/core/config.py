@@ -159,6 +159,8 @@ class DashboardServerConfig(_Model):
     description: str
     host: str
     port: int = Field(ge=1, le=65535)
+    # How often an open dashboard reads GET /feed.
+    feed_poll_seconds: float = Field(gt=0)
 
     @property
     def url(self) -> str:
@@ -395,6 +397,11 @@ class Aggregate(StrEnum):
     RETENTION = "retention"
 
 
+# The aggregates that are a share of a denominator. A line of one may set
+# min_denominator: below it, a bucket is null, not a share of too few to mean
+# anything.
+RATIO_AGGREGATES = frozenset({Aggregate.SHARE, Aggregate.RETENTION})
+
 # The aggregates that count distinct values of their field. Without a field
 # they take their entity's distinct_field.
 DISTINCT_AGGREGATES = frozenset(
@@ -543,12 +550,35 @@ class TableView(_ViewBase):
     absent_metrics: AbsentMetrics
 
 
+class LogsTimeline(_Model):
+    """How a logs view shows each group as a timeline, such as one visit:
+    its entries oldest first, each at its time since the group's first."""
+
+    # Fields of the group's summary shown in its header, such as its user
+    # and client system.
+    header: list[str]
+    # Fields whose values, in time order, make the group's path, such as the
+    # screens of a visit. A value repeated in a row is shown once.
+    path: list[str]
+    # Each entry shows its fields that start with one of these, next to its
+    # columns, such as data/ for an event's own fields.
+    inline_prefixes: list[str]
+
+
 class LogsView(_ViewBase):
     type: Literal[ViewType.LOGS]
     # Group the entries by these, as conditions. Empty: one by one.
     groups: list[str]
     # The fields shown for each entry, in order.
     columns: list[str]
+    # Show each group as a timeline. Needs groups.
+    timeline: LogsTimeline | None = None
+
+    @model_validator(mode="after")
+    def _check_timeline(self) -> Self:
+        if self.timeline is not None and not self.groups:
+            raise ValueError(f"view {self.id}: a timeline needs groups")
+        return self
 
 
 # A parameter's name, and the parameter in a condition: {name}.
@@ -605,9 +635,11 @@ class SeriesLine(_Model):
     filters: list[str] = []
     # One line per value of this field.
     slice_field: str | None = None
-    # retention only: below this many distinct values in the bucket before,
-    # the line is null there, not a share of too few to mean anything.
-    min_previous: int | None = Field(default=None, ge=1)
+    # Ratio aggregates only (share, retention): the least denominator a
+    # bucket needs to show a value, else it is null: the entries in the
+    # bucket for share, the distinct values in the bucket before for
+    # retention. None: 1.
+    min_denominator: int | None = Field(default=None, ge=1)
     # percentile only: which one, from 0 to 100, such as 50 for the median.
     percentile: float | None = Field(default=None, ge=0, le=100)
     # share only: the conditions an entry matches to count, of the line's
@@ -640,10 +672,11 @@ class SeriesLine(_Model):
         }
         if self.aggregate in needs and self.field is None:
             raise ValueError(f"line {self.label}: {self.aggregate} needs a field")
-        retention = self.aggregate is Aggregate.RETENTION
-        if retention != (self.min_previous is not None):
+        ratio = self.aggregate in RATIO_AGGREGATES
+        if self.min_denominator is not None and not ratio:
             raise ValueError(
-                f"line {self.label}: min_previous goes with aggregate retention"
+                f"line {self.label}: min_denominator goes with a ratio aggregate: "
+                f"{', '.join(sorted(RATIO_AGGREGATES))}"
             )
         return self
 

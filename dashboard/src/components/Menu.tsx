@@ -1,49 +1,86 @@
 "use client";
 
+import { BarChart3, FileText, Home, Table } from "lucide-react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
+import { useEffect, useState } from "react";
 
-import { viewPath } from "@/lib/api";
+import { viewPath, type ViewType } from "@/lib/api";
 import { useDashboards } from "@/lib/useDashboards";
+import { rememberedQuery } from "@/lib/viewState";
 
-// Each dashboard as a heading, with its views under it.
+const ICONS: Record<ViewType, typeof BarChart3> = {
+  timeseries: BarChart3,
+  table: Table,
+  logs: FileText,
+};
+
+// Every dashboard with its views. A view opens as this browser last left it.
 export function Menu() {
   const pathname = usePathname();
+  const search = useSearchParams();
   const { data, error } = useDashboards();
+  const [queries, setQueries] = useState<Record<string, string>>({});
+
+  // Read after mounting: the server has no storage, and the first render
+  // must match its HTML.
+  useEffect(() => {
+    if (!data) {
+      return;
+    }
+    const found: Record<string, string> = {};
+    for (const dashboard of data.dashboards) {
+      for (const view of dashboard.views) {
+        const path = viewPath(dashboard, view);
+        found[path] = rememberedQuery(path);
+      }
+    }
+    setQueries(found);
+  }, [data, pathname, search]);
 
   return (
-    <nav className="w-60 shrink-0 overflow-y-auto border-r border-slate-200 bg-white pb-6">
-      <div className="px-4 py-4 text-sm font-semibold">{data?.title ?? "Analytics"}</div>
-      {error && !data && <p className="px-4 text-xs text-rose-700">{error}</p>}
+    <div className="space-y-3">
+      <Link
+        href="/"
+        className={`flex items-center gap-2 rounded-md p-2 text-sm ${
+          pathname === "/" ? "bg-gray-600" : "bg-gray-800 hover:bg-gray-900"
+        }`}
+      >
+        <Home size={14} />
+        All dashboards
+      </Link>
+      {error && !data && <p className="text-red-300">{error}</p>}
       {data?.dashboards.map((dashboard) => (
-        <section key={dashboard.id} className="mb-4">
-          <h2
+        <div key={dashboard.id}>
+          <div
             title={dashboard.description}
-            className="px-4 pb-1 text-xs font-semibold uppercase tracking-wide text-slate-500"
+            className="mb-1 px-1 font-semibold tracking-wide text-gray-300 uppercase"
           >
             {dashboard.title}
-          </h2>
-          <ul className="space-y-0.5 px-2">
+          </div>
+          <div className="space-y-1">
             {dashboard.views.map((view) => {
-              const href = viewPath(dashboard, view);
-              const active = pathname === href;
+              const path = viewPath(dashboard, view);
+              const active = pathname === path;
+              const Icon = ICONS[view.type];
+              const query = queries[path];
               return (
-                <li key={view.id}>
-                  <Link
-                    href={href}
-                    title={view.description}
-                    className={`block rounded-md px-3 py-1.5 text-sm ${
-                      active ? "bg-slate-900 text-white" : "text-slate-700 hover:bg-slate-100"
-                    }`}
-                  >
-                    {view.title}
-                  </Link>
-                </li>
+                <Link
+                  key={view.id}
+                  href={query ? `${path}?${query}` : path}
+                  title={view.description}
+                  className={`flex items-center gap-2 rounded-md px-3 py-1.5 text-sm ${
+                    active ? "cursor-default bg-gray-600 text-gray-100" : "bg-gray-800 hover:bg-gray-900"
+                  }`}
+                >
+                  <Icon size={14} className="shrink-0" />
+                  <span className="truncate">{view.title}</span>
+                </Link>
               );
             })}
-          </ul>
-        </section>
+          </div>
+        </div>
       ))}
-    </nav>
+    </div>
   );
 }

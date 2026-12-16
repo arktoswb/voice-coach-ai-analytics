@@ -13,3 +13,4 @@ def test_lists_the_configured_dashboards_and_views(
     assert body["refresh_interval_seconds"] == (
         config.change_feed.refresh_interval_seconds
     )
+    assert body["feed_poll_seconds"] == config.dashboard_server.feed_poll_seconds
