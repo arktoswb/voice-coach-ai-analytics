@@ -38,6 +38,23 @@ function splitOutside(text: string, separator: string): string[] {
   return parts;
 }
 
+// Whether the parentheses of a condition pair up, as the backend's
+// split_outside_parentheses requires: no ) before its (, and none left open.
+function balanced(text: string): boolean {
+  let depth = 0;
+  for (const char of text) {
+    if (char === "(") {
+      depth += 1;
+    } else if (char === ")") {
+      depth -= 1;
+      if (depth < 0) {
+        return false;
+      }
+    }
+  }
+  return depth === 0;
+}
+
 function lineProblems(line: SeriesLine): string[] {
   const name = line.label.trim() || "A line";
   const a = line.aggregate;
@@ -48,7 +65,8 @@ function lineProblems(line: SeriesLine): string[] {
   if (!AGGREGATES.includes(a)) {
     problems.push(`${name}: no aggregate ${String(a)}.`);
   }
-  if ((a === "count" || a === "share") && line.field) {
+  // Any field the backend gets, an empty one included.
+  if ((a === "count" || a === "share") && line.field !== null && line.field !== undefined) {
     problems.push(`${name}: ${a} takes no field.`);
   }
   if (NUMBER_AGGREGATES.includes(a) && !line.field) {
@@ -72,7 +90,14 @@ function lineProblems(line: SeriesLine): string[] {
       problems.push(`${name}: the min denominator must be a whole number, 1 or more.`);
     }
   }
-  problems.push(...parameterProblems(line, name));
+  const unbalanced = [...line.filters, ...line.match].filter((text) => !balanced(text));
+  for (const text of unbalanced) {
+    problems.push(`${name}: the parentheses of ${text} do not pair up.`);
+  }
+  // Parameters are found by splitting conditions at their parentheses.
+  if (unbalanced.length === 0) {
+    problems.push(...parameterProblems(line, name));
+  }
   return problems;
 }
 

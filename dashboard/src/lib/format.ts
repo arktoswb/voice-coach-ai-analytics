@@ -2,8 +2,18 @@
 
 const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
 
+// A time the browser can read. The pattern alone is not enough: text users
+// write, such as "2026-12-16T13:00: error", may start like a time.
 export function isTimestamp(value: unknown): value is string {
-  return typeof value === "string" && value.length <= 40 && TIMESTAMP.test(value);
+  return (
+    typeof value === "string" && value.length <= 40 && TIMESTAMP.test(value) && !Number.isNaN(Date.parse(value))
+  );
+}
+
+// Formatting an invalid date throws: show such a value as it is instead.
+function formatDate(format: Intl.DateTimeFormat, value: string): string {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : format.format(date);
 }
 
 const dateTime = new Intl.DateTimeFormat(undefined, {
@@ -29,17 +39,17 @@ const timeOnly = new Intl.DateTimeFormat(undefined, {
 });
 
 export function formatTime(value: string): string {
-  return dateTime.format(new Date(value));
+  return formatDate(dateTime, value);
 }
 
 export function formatClock(value: string): string {
-  return timeOnly.format(new Date(value));
+  return formatDate(timeOnly, value);
 }
 
 // A time series bucket's day, in UTC. Times of events stay in the viewer's
 // time zone: formatTime, formatClock.
 export function formatDay(value: string, withYear = false): string {
-  return (withYear ? dateYear : dateOnly).format(new Date(value));
+  return formatDate(withYear ? dateYear : dateOnly, value);
 }
 
 export function formatNumber(value: number): string {

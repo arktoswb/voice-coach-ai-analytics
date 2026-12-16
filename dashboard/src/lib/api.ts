@@ -237,7 +237,14 @@ async function call(path: string, init: RequestInit): Promise<Response> {
     let detail = "";
     try {
       const body = (await response.json()) as { detail?: unknown };
-      detail = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail);
+      if (typeof body.detail === "string") {
+        detail = body.detail;
+      } else if (Array.isArray(body.detail)) {
+        // A request the backend's models reject (422): each problem's message.
+        detail = body.detail.map((d: { msg?: unknown }) => String(d?.msg ?? JSON.stringify(d))).join("; ");
+      } else {
+        detail = JSON.stringify(body.detail);
+      }
     } catch {
       detail = "";
     }

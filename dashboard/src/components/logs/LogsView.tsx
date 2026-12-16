@@ -33,7 +33,7 @@ export function LogsView({ dashboard, view }: { dashboard: Dashboard; view: View
   const write = useCallback((state: LogsState) => writeLogs(view, state), [view]);
   const { state, setState, reset, customized } = useViewQuery(read, write);
   const { dataVersion } = useFeed();
-  const { data: schema } = useBackend<EntitySchema>(`/analytics/${view.entity}/schema`);
+  const { data: schema } = useBackend<EntitySchema>(`/analytics/${view.entity}/schema`, dataVersion);
   const path = `/analytics/${view.entity}/logs`;
   const body = useMemo(
     () => ({ filters: [...view.filters, ...state.filters], groups: state.groups }),
@@ -246,17 +246,33 @@ function range(cell: { value?: unknown; min?: unknown; max?: unknown } | undefin
 // and its details, read from the backend the first time it is opened.
 export function EntryCard({ entry, columns, timeField, entity }: { entry: LogEntry; columns: string[]; timeField: string; entity: string }) {
   const [open, setOpen] = useState(false);
-  const [full, setFull] = useState<LogEntry | null>(null);
+  // The entry with its details, and the entry it was read for: a refresh
+  // brings a new entry, whose details are read again.
+  const [full, setFull] = useState<{ for: LogEntry; entry: LogEntry } | null>(null);
+  const [detailsError, setDetailsError] = useState<string | null>(null);
   const [json, setJson] = useState(false);
-  const toggle = () => {
-    setOpen(!open);
-    if (!open && !full) {
-      getJson<LogEntry>(`/analytics/${entity}/logs/${encodeURI(entry.name)}`)
-        .then(setFull)
-        .catch(() => setFull(entry));
+  const current = full?.for === entry ? full.entry : null;
+
+  useEffect(() => {
+    if (!open || current) {
+      return;
     }
-  };
-  const shown = full ?? entry;
+    // Aborted when the entry changes or the card closes: an answer for the
+    // entry before is never shown.
+    const controller = new AbortController();
+    setDetailsError(null);
+    getJson<LogEntry>(`/analytics/${entity}/logs/${encodeURI(entry.name)}`, controller.signal)
+      .then((found) => setFull({ for: entry, entry: found }))
+      .catch((failure: unknown) => {
+        if (!controller.signal.aborted) {
+          setDetailsError(failure instanceof Error ? failure.message : String(failure));
+        }
+      });
+    return () => controller.abort();
+  }, [open, current, entry, entity]);
+
+  const toggle = () => setOpen(!open);
+  const shown = current ?? entry;
   const time = entry.metadata[timeField];
   return (
     <div className="mb-2 rounded-lg border border-gray-200 bg-white p-3 text-gray-900">
@@ -289,8 +305,9 @@ export function EntryCard({ entry, columns, timeField, entity }: { entry: LogEnt
           </div>
           <Fields title="Metadata" values={shown.metadata} />
           <Fields title="Metrics" values={shown.metrics} />
-          {!full && <p className="text-xs text-gray-500">Loading details</p>}
-          {full?.details && Object.keys(full.details).length > 0 && <Details values={full.details} />}
+          {!current && !detailsError && <p className="text-xs text-gray-500">Loading details</p>}
+          {detailsError && <p className="text-xs text-red-600">Details could not be read: {detailsError}</p>}
+          {current?.details && Object.keys(current.details).length > 0 && <Details values={current.details} />}
         </div>
       )}
       {json && <JsonPopup title={entry.name} value={shown} onClose={() => setJson(false)} />}

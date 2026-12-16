@@ -13,7 +13,9 @@ type Group = NonNullable<LogsResponse["entry_groups"]>[number];
 
 function timeOf(entry: LogEntry, timeField: string): number | null {
   const value = entry.metadata[timeField];
-  return typeof value === "string" ? new Date(value).getTime() : null;
+  // An unreadable time is no time: an entry without one has no offset.
+  const time = typeof value === "string" ? new Date(value).getTime() : NaN;
+  return Number.isNaN(time) ? null : time;
 }
 
 function valueOf(entry: LogEntry, field: string): unknown {

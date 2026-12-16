@@ -39,7 +39,7 @@ export function TableView({ dashboard, view }: { dashboard: Dashboard; view: Vie
   const write = useCallback((state: TableState) => writeTable(view, state), [view]);
   const { state, setState, reset, customized } = useViewQuery(read, write);
   const { dataVersion } = useFeed();
-  const { data: schema } = useBackend<EntitySchema>(`/analytics/${view.entity}/schema`);
+  const { data: schema } = useBackend<EntitySchema>(`/analytics/${view.entity}/schema`, dataVersion);
   const body = useMemo(
     () => ({
       filters: [...view.filters, ...state.filters],
@@ -58,7 +58,15 @@ export function TableView({ dashboard, view }: { dashboard: Dashboard; view: Vie
   const sort = (field: string, order: "asc" | "desc") => setState({ ...state, sortBy: field, sortOrder: order });
   // No columns asks for every field: the columns the answer shows.
   const shown = state.columns.length ? state.columns : (data?.columns.map((c) => c.field) ?? []);
-  const setColumns = (columns: string[]) => setState({ ...state, columns });
+  // The table API reads no columns as every field: a table keeps at least
+  // one, so clearing the last does not bring back all of them.
+  const [columnsNote, setColumnsNote] = useState(false);
+  const setColumns = (columns: string[]) => {
+    setColumnsNote(columns.length === 0);
+    if (columns.length > 0) {
+      setState({ ...state, columns });
+    }
+  };
   const groups = [
     {
       name: "metadata",
@@ -137,6 +145,11 @@ export function TableView({ dashboard, view }: { dashboard: Dashboard; view: Vie
         {treeOpen && schema && (
           <div className="custom-scrollbar max-h-48 overflow-y-auto border-t border-gray-200 p-2">
             <ColumnTree groups={groups} columns={shown} onChange={setColumns} />
+            {columnsNote && (
+              <p className="mt-1 text-xs text-gray-600" role="status">
+                A table keeps at least one column: check another before unchecking the last.
+              </p>
+            )}
           </div>
         )}
       </div>
@@ -174,9 +187,11 @@ export function TableView({ dashboard, view }: { dashboard: Dashboard; view: Vie
                           <HeaderButton title="Sort ascending" onClick={() => sort(column.field, "asc")}>
                             <ChevronUp size={12} />
                           </HeaderButton>
-                          <HeaderButton title="Remove column" onClick={() => setColumns(shown.filter((c) => c !== column.field))}>
-                            <X size={12} className="text-red-500" />
-                          </HeaderButton>
+                          {shown.length > 1 && (
+                            <HeaderButton title="Remove column" onClick={() => setColumns(shown.filter((c) => c !== column.field))}>
+                              <X size={12} className="text-red-500" />
+                            </HeaderButton>
+                          )}
                         </div>
                         <button
                           onClick={() => setDetails({ title: column.field, value: describe(column.field) })}

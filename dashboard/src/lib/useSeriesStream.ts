@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import { postStream, type DrawnLine, type SeriesGraph, type SeriesMessage } from "./api";
+import { ApiError, postStream, type DrawnLine, type SeriesGraph, type SeriesMessage } from "./api";
 import { graphProblems } from "./graphRules";
 
 export type GraphLine = DrawnLine & {
@@ -150,28 +150,40 @@ export function useSeriesStream(
       }
     };
 
-    postStream<SeriesMessage>(
-      `${path}/series`,
-      { filters, days, graphs: due },
-      onMessage,
-      controller.signal,
-    )
-      .catch((error: unknown) => {
+    // Ask for graphs together. When the backend rejects the request (422),
+    // a graph broke a rule graphRules.ts missed: ask for each on its own,
+    // so only that graph shows the error and the others still load.
+    const ask = async (graphs: SeriesGraph[]): Promise<void> => {
+      try {
+        await postStream<SeriesMessage>(
+          `${path}/series`,
+          { filters, days, graphs },
+          onMessage,
+          controller.signal,
+        );
+      } catch (error: unknown) {
         if (controller.signal.aborted) {
+          return;
+        }
+        if (error instanceof ApiError && error.status === 422 && graphs.length > 1) {
+          for (const graph of graphs) {
+            await ask([graph]);
+          }
           return;
         }
         const detail = error instanceof Error ? error.message : String(error);
         setData((previous) => {
           const next = { ...previous };
-          for (const graph of due) {
+          for (const graph of graphs) {
             if (current(graph.id)) {
               next[graph.id] = { ...WAITING, status: "done", errors: [{ line: "", detail }] };
             }
           }
           return next;
         });
-      })
-      .finally(() => controllers.current.delete(request));
+      }
+    };
+    void ask(due).finally(() => controllers.current.delete(request));
     // graphsKey stands for graphs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [contextKey, graphsKey, dataVersion]);

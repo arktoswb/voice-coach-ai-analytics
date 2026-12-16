@@ -23,7 +23,7 @@ export function TimeseriesView({ dashboard, view }: { dashboard: Dashboard; view
   const write = useCallback((state: TimeseriesState) => writeTimeseries(view, state), [view]);
   const { state, setState, reset, customized } = useViewQuery(read, write);
   const { dataVersion } = useFeed();
-  const { data: schema } = useBackend<EntitySchema>(`/analytics/${view.entity}/schema`);
+  const { data: schema } = useBackend<EntitySchema>(`/analytics/${view.entity}/schema`, dataVersion);
   const series = useSeriesStream(
     `/dashboards/${dashboard.id}/views/${view.id}`,
     state.filters,
