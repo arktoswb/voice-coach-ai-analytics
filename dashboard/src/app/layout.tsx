@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-import { Menu } from "@/components/Menu";
+import { Providers } from "@/components/Providers";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -10,9 +10,8 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
-      <body className="flex min-h-screen">
-        <Menu />
-        <main className="min-w-0 flex-1 px-8 py-6">{children}</main>
+      <body>
+        <Providers>{children}</Providers>
       </body>
     </html>
   );

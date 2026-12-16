@@ -1,20 +1,24 @@
 """The answers of the metrics endpoints, kept in the store: an entity's table,
-logs, one entry, time series, and the series of a timeseries view."""
+logs, one entry, time series, and the series of a timeseries view, line by
+line."""
 
+from collections.abc import Iterator
 from dataclasses import asdict
 from datetime import datetime
+from functools import partial
 from typing import Any
 
 from app.core.config import (
     AppConfig,
     Granularity,
     SeriesEnd,
+    SeriesGraph,
     SeriesLine,
     TimeseriesView,
 )
 from app.services.metrics.aggregate import slice_options
 from app.services.metrics.conditions import fill, keep, parse
-from app.services.metrics.logs import LogsParams, create_logs
+from app.services.metrics.logs import LogsParams, create_logs, create_logs_csv
 from app.services.metrics.store import Dataset, MetricsStore
 from app.services.metrics.table import Table, TableParams, create_table
 from app.services.metrics.timeseries import Buckets, Line, SeriesParams, create_series
@@ -51,6 +55,14 @@ def logs(
         )
 
     return store.answer("logs", entity, asdict(params), compute)
+
+
+def logs_csv(store: MetricsStore, entity: str, filters: list[str]) -> str:
+    """Every entry the filters keep, as CSV. Not kept: a download is rare,
+    and its answer as big as the entity. ValueError when a filter is not a
+    valid condition."""
+    data = store.dataset(entity)
+    return create_logs_csv(data.entries, filters, data.settings.time_field)
 
 
 def slices(
@@ -105,7 +117,7 @@ def _series_plan(
                 field=line.field,
                 filters=list(line.filters),
                 slice_field=line.slice_field,
-                min_previous=line.min_previous or 1,
+                min_denominator=line.min_denominator or 1,
                 percentile=line.percentile,
                 match=list(line.match),
             )
@@ -157,39 +169,6 @@ def series(
     )
 
 
-# By graph id, then line label, then parameter id: a value.
-Parameters = dict[str, dict[str, dict[str, float]]]
-
-
-def view_parameters(view: TimeseriesView, chosen: Parameters) -> Parameters:
-    """The values of the parameters of the view's lines, by graph id, then
-    line label: the viewer's, or the defaults. ValueError on a graph, line or
-    parameter the view does not have."""
-    values: Parameters = {
-        graph.id: {
-            line.label: line.defaults() for line in graph.lines if line.parameters
-        }
-        for graph in view.graphs
-    }
-    for graph_id, lines in chosen.items():
-        if graph_id not in values:
-            raise ValueError(f"The view has no graph {graph_id}")
-        for label, found in lines.items():
-            line_values = values[graph_id].get(label)
-            if line_values is None:
-                raise ValueError(
-                    f"Graph {graph_id} has no line {label} with parameters"
-                )
-            unknown = set(found) - set(line_values)
-            if unknown:
-                raise ValueError(
-                    f"Line {label} of graph {graph_id} has no parameter "
-                    f"{', '.join(sorted(unknown))}"
-                )
-            line_values.update(found)
-    return {graph: lines for graph, lines in values.items() if lines}
-
-
 def _filled(line: SeriesLine, values: dict[str, float]) -> SeriesLine:
     return line.model_copy(
         update={
@@ -203,48 +182,42 @@ def view_series(
     store: MetricsStore,
     config: AppConfig,
     view: TimeseriesView,
+    graphs: list[SeriesGraph],
     filters: list[str],
     days: int | None,
-    values: Parameters,
     now: datetime,
-) -> list[dict[str, Any]]:
-    """Each graph of the view, with the view's filters and these, and the
-    values of its lines' parameters. All graphs are computed together
-    from one dataset, so a pull in between cannot make them show different
-    data."""
-    plans = [
-        (
-            graph,
-            *_series_plan(
-                store,
-                config,
-                view.entity,
-                [*view.filters, *filters],
-                graph.granularity,
-                days,
-                [
-                    _filled(line, values.get(graph.id, {}).get(line.label, {}))
-                    for line in graph.lines
-                ],
-                now,
-            ),
-        )
-        for graph in view.graphs
-    ]
-
-    def compute() -> list[dict[str, Any]]:
-        data = store.dataset(view.entity)
-        return [
-            {
-                "id": graph.id,
-                "title": graph.title,
-                "description": graph.description,
-                "granularity": graph.granularity,
-                "parameters": values.get(graph.id, {}),
-                **_create(data, params),
-            }
-            for graph, params, _ in plans
-        ]
-
-    key = [{"graph": graph.model_dump(), **key} for graph, _, key in plans]
-    return store.answer("view_series", view.entity, key, compute)
+) -> Iterator[dict[str, Any]]:
+    """The graphs' lines, one message as each is computed, graph by graph, so
+    a dashboard draws each line as soon as it comes: a line message with the
+    graph's buckets and its lines (one per slice when sliced), or an error
+    message when its conditions are wrong, then a graph message when the
+    graph is done. Each line takes the view's filters and these, and the
+    values of its parameters. All lines are computed from one dataset, read
+    once, so a pull in between cannot make them show different data. Each
+    line's answer is kept on its own, so changing one line of a graph
+    computes only that line again; once a pull replaces the dataset, the
+    rest of the stream neither reads nor keeps answers."""
+    data = store.dataset(view.entity)
+    for graph in graphs:
+        for line in graph.lines:
+            filled = _filled(line, line.defaults())
+            where = {"graph": graph.id, "line": line.label}
+            try:
+                params, key = _series_plan(
+                    store,
+                    config,
+                    view.entity,
+                    [*view.filters, *filters],
+                    graph.granularity,
+                    days,
+                    [filled],
+                    now,
+                )
+                found = store.answer(
+                    "series", view.entity, key, partial(_create, data, params), data
+                )
+            except ValueError as error:
+                yield {"kind": "error", **where, "detail": str(error)}
+                continue
+            yield {"kind": "line", **where, **found}
+        yield {"kind": "graph", "graph": graph.id}

@@ -113,8 +113,7 @@
           "lines": [
             {"label": "Signups", "aggregate": "count"}
           ]
-        }
-,
+        },
         {
           "id": "signups-by-theme",
           "title": "Signups by theme",
@@ -152,8 +151,7 @@
           "lines": [
             {"label": "Signups", "aggregate": "count"}
           ]
-        }
-,
+        },
         {
           "id": "signups-by-theme",
           "title": "Signups by theme",
@@ -253,13 +251,13 @@
         },
         {
           "id": "retention-ratio",
-          "title": "Retention",
-          "description": "Of the users active the week before, the share active again this week. The other lines count only activity some time after a user signed up, leaving out users who tried the app once and left.",
+          "title": "Week-over-week retention",
+          "description": "Of the users active the week before, the share active again this week. All counts every user. The Lifespan lines count only activity more than an hour, or a day, after a user signed up, leaving out users who tried the app once and left.",
           "granularity": "week",
           "lines": [
-            {"label": "Retention", "aggregate": "retention", "field": "user_id", "min_previous": 3},
-            {"label": "Active > 1h after signup", "aggregate": "retention", "field": "user_id", "min_previous": 3, "filters": ["user/hours_since_signup:range:{min_hours}:"], "parameters": [{"id": "min_hours", "metric": "user/hours_since_signup", "value": 1}]},
-            {"label": "Active > 1d after signup", "aggregate": "retention", "field": "user_id", "min_previous": 3, "filters": ["user/days_since_signup:range:{min_days}:"], "parameters": [{"id": "min_days", "metric": "user/days_since_signup", "value": 1}]}
+            {"label": "All", "aggregate": "retention", "field": "user_id", "min_denominator": 3},
+            {"label": "Lifespan > 1h", "aggregate": "retention", "field": "user_id", "min_denominator": 3, "filters": ["user/hours_since_signup:range:{min_hours}:"], "parameters": [{"id": "min_hours", "metric": "user/hours_since_signup", "value": 1}]},
+            {"label": "Lifespan > 1d", "aggregate": "retention", "field": "user_id", "min_denominator": 3, "filters": ["user/days_since_signup:range:{min_days}:"], "parameters": [{"id": "min_days", "metric": "user/days_since_signup", "value": 1}]}
           ]
         }
       ]
@@ -307,27 +305,24 @@
     {
       "id": "users-table",
       "title": "Users table",
-      "description": "Every user with their settings and totals.",
+      "description": "Users and their totals, all in one row until sliced: by theme, voice or any field. Each row shows what its users have in common.",
       "type": "table",
       "entity": "users",
       "filters": [],
-      "slices": ["user_id"],
+      "slices": [],
       "columns": [
         "size/count",
         "name",
-        "created_at",
         "theme",
         "voice_id",
         "artifacts",
         "coach_sessions",
         "coach_minutes",
         "telemetry_events",
-        "active_days",
-        "last_active_at",
         "lifespan_days",
         "agent_calls"
       ],
-      "sort_by": "created_at",
+      "sort_by": "size/count",
       "sort_order": "desc",
       "absent_metrics": "accept_subset"
     },
@@ -339,7 +334,7 @@
       "entity": "telemetry_events",
       "filters": [],
       "slices": ["event"],
-      "columns": ["size/count", "size/distinct", "emitter", "time_server"],
+      "columns": ["size/count", "size/distinct", "emitter"],
       "sort_by": "size/count",
       "sort_order": "desc",
       "absent_metrics": "accept_subset"
@@ -347,12 +342,17 @@
     {
       "id": "sessions",
       "title": "Sessions",
-      "description": "Telemetry sessions, one entry each: one visit of a client, by session_id, with its user, client system, time span and events, newest first.",
+      "description": "Telemetry sessions, newest first: each one visit of a client, by session_id, with its user, client system, time span, the screens it went through, and its events as a timeline.",
       "type": "logs",
       "entity": "telemetry_events",
       "filters": ["session_id"],
       "groups": ["session_id"],
-      "columns": ["time_server", "event", "emitter", "before/screen", "after/screen"]
+      "columns": ["event", "emitter", "before/screen", "after/screen"],
+      "timeline": {
+        "header": ["user/name", "client/device_type", "client/os", "client/browser", "client_version"],
+        "path": ["before/screen", "after/screen"],
+        "inline_prefixes": ["data/", "after/player_state"]
+      }
     }
   ]
 }

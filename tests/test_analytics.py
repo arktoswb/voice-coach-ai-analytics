@@ -2,6 +2,8 @@
 entity's table, CSV, schema, logs, entry and time series, every configured
 view, and the store that keeps answers until the next ingest."""
 
+import csv
+import io
 import json
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
@@ -16,11 +18,13 @@ from app.core.config import (
     AppConfig,
     LogsView,
     SeriesEnd,
+    SeriesGraph,
     SeriesLine,
     TableView,
     TimeseriesView,
     parameters_in,
 )
+from app.services.metrics import views
 from app.services.metrics.aggregate import SIZE_COUNT
 from app.services.metrics.conditions import fill
 from tests.services.fake_feed import (
@@ -94,6 +98,42 @@ def post(client: TestClient, path: str, body: dict[str, Any]) -> Any:
     response = client.post(path, json=body)
     assert response.status_code == 200, response.text
     return response.json()
+
+
+def view_series(client: TestClient, path: str, body: dict[str, Any]) -> dict[str, Any]:
+    """A view's streamed series, put back together: the view message's
+    filters, days and graph ids, each graph's buckets and lines in the order
+    they came, and the errors. Checks the messages come in order."""
+    response = client.post(path, json=body)
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"] == "application/x-ndjson"
+    messages = [json.loads(line) for line in response.text.splitlines()]
+    first, *rest, last = messages
+    assert first["kind"] == "view"
+    assert last == {"kind": "done"}
+    graphs: dict[str, dict[str, Any]] = {
+        id: {"id": id, "buckets": [], "lines": []} for id in first["graphs"]
+    }
+    errors = []
+    done: list[str] = []
+    for message in rest:
+        assert message.get("graph") not in done, "a graph's messages come together"
+        if message["kind"] == "graph":
+            done.append(message["graph"])
+        elif message["kind"] == "error":
+            errors.append(message)
+        else:
+            assert message["kind"] == "line"
+            graph = graphs[message["graph"]]
+            graph["buckets"] = message["buckets"]
+            graph["lines"] += message["lines"]
+    assert done == first["graphs"]
+    return {
+        "filters": first["filters"],
+        "days": first["days"],
+        "graphs": list(graphs.values()),
+        "errors": errors,
+    }
 
 
 def test_every_entity_places_its_entries_in_time(
@@ -202,11 +242,15 @@ def test_every_entry_the_logs_list_opens_by_its_name(
             assert response.json()["name"] == entry["name"]
 
 
-def _parameter_line(config: AppConfig) -> tuple[str, str, str, SeriesLine, str]:
-    """A share line using one of its parameters: the dashboard, view and graph
-    ids, the line and the parameter."""
-    return next(
-        (d.id, v.id, g.id, line, name)
+def _parameter_line(
+    config: AppConfig,
+) -> tuple[str, str, SeriesGraph, SeriesLine, str]:
+    """A share line using one of its parameters: the dashboard and view ids,
+    the graph, the line and the parameter. The line has no min_denominator
+    and no filters, and so in the graph: the test data has few entries a day,
+    and its own values, such as agents, not the config's."""
+    dashboard, view, graph, line, name = next(
+        (d.id, v.id, g, line, name)
         for d in config.dashboards.dashboards
         for v in d.views
         if isinstance(v, TimeseriesView)
@@ -216,6 +260,18 @@ def _parameter_line(config: AppConfig) -> tuple[str, str, str, SeriesLine, str]:
         for text in line.match
         for name in parameters_in(text)
     )
+    line = line.model_copy(update={"min_denominator": None, "filters": []})
+    lines = [line if found.label == line.label else found for found in graph.lines]
+    return dashboard, view, graph.model_copy(update={"lines": lines}), line, name
+
+
+def _changed(graph: SeriesGraph, label: str, **update: Any) -> dict[str, Any]:
+    """The graph as a viewer sends it, with one line changed."""
+    found = graph.model_dump()
+    for line in found["lines"]:
+        if line["label"] == label:
+            line.update(update)
+    return found
 
 
 def test_a_viewer_changes_a_lines_parameter(
@@ -225,13 +281,16 @@ def test_a_viewer_changes_a_lines_parameter(
     path = f"/dashboards/{dashboard}/views/{view}/series"
 
     def shares(value: float | None) -> list[float]:
-        body = {}
-        if value is not None:
-            body = {"parameters": {graph: {line.label: {name: value}}}}
-        answer = post(client, path, body)
-        found = next(g for g in answer["graphs"] if g["id"] == graph)
-        expected = line.defaults()[name] if value is None else value
-        assert found["parameters"][line.label][name] == expected
+        parameters = [
+            {**p.model_dump(), "value": value}
+            if p.id == name and value is not None
+            else p.model_dump()
+            for p in line.parameters
+        ]
+        changed = _changed(graph, line.label, parameters=parameters)
+        answer = view_series(client, path, {"graphs": [changed]})
+        assert not answer["errors"]
+        found = next(g for g in answer["graphs"] if g["id"] == graph.id)
         return [
             v
             for shown in found["lines"]
@@ -244,22 +303,82 @@ def test_a_viewer_changes_a_lines_parameter(
     # Every call reaches a threshold of 0, none one of a year.
     assert sum(shares(0)) > 0
     assert sum(shares(365 * 86_400_000)) == 0
-    for wrong in (
-        {"nothing": {line.label: {name: 1}}},
-        {graph: {"nothing": {name: 1}}},
-        {graph: {line.label: {"nothing": 1}}},
-    ):
-        response = client.post(path, json={"parameters": wrong})
-        assert response.status_code == 400
     # JSON has no such numbers, but the parser reads them.
     for raw in ("Infinity", "-Infinity", "NaN", "1e999"):
-        body = json.dumps({"parameters": {graph: {line.label: {name: 0}}}})
+        body = json.dumps({"graphs": [_changed(graph, line.label)]})
+        body = body.replace('"value": ', f'"value": {raw}, "was": ', 1)
         response = client.post(
-            path,
-            content=body.replace(": 0}", f": {raw}}}"),
-            headers={"Content-Type": "application/json"},
+            path, content=body, headers={"Content-Type": "application/json"}
         )
         assert response.status_code == 422
+
+
+def test_a_viewer_raises_a_ratio_lines_min_denominator(
+    client: TestClient, analytics_config: AppConfig
+) -> None:
+    dashboard, view, graph, line, _ = _parameter_line(analytics_config)
+    path = f"/dashboards/{dashboard}/views/{view}/series"
+
+    def values(minimum: int) -> list[Any]:
+        changed = _changed(graph, line.label, min_denominator=minimum)
+        answer = view_series(client, path, {"graphs": [changed]})
+        return [
+            v
+            for shown in answer["graphs"][0]["lines"]
+            if shown["label"] == line.label
+            for v in shown["values"]
+        ]
+
+    assert any(v is not None for v in values(1))
+    # No day has a million calls.
+    assert all(v is None for v in values(1_000_000))
+
+
+def test_a_viewer_makes_a_graph_of_their_own(client: TestClient) -> None:
+    graph = {
+        "id": "mine",
+        "title": "Mine",
+        "description": "",
+        "granularity": "week",
+        "lines": [
+            {"label": "Users", "aggregate": "count"},
+            {"label": "Wrong", "aggregate": "count", "filters": ["name:near:Ben"]},
+            {"label": "Named", "aggregate": "count", "slice_field": "name"},
+        ],
+    }
+    answer = view_series(
+        client, "/dashboards/users/views/signups-daily/series", {"graphs": [graph]}
+    )
+    (found,) = answer["graphs"]
+    assert found["id"] == "mine"
+    # The wrong line answers an error; the others are drawn.
+    assert [e["line"] for e in answer["errors"]] == ["Wrong"]
+    assert [shown["label"] for shown in found["lines"]] == ["Users", "Named", "Named"]
+    assert sum(v for v in found["lines"][0]["values"] if v) == 2
+    wrong = {**graph, "lines": [{"label": "x", "aggregate": "count", "field": "f"}]}
+    response = client.post(
+        "/dashboards/users/views/signups-daily/series", json={"graphs": [wrong]}
+    )
+    assert response.status_code == 422
+    response = client.post(
+        "/dashboards/users/views/signups-daily/series",
+        json={"filters": ["name:near:Ben"]},
+    )
+    assert response.status_code == 400
+
+
+def test_feed_tells_how_fresh_the_data_is(client: TestClient, feed: FakeFeed) -> None:
+    before = client.get("/feed").json()
+    assert before["last_pull_at"] is not None
+    assert before["last_error"] is None
+    client.post("/feed/pull")
+    # A pull that changes nothing keeps the data version.
+    assert client.get("/feed").json()["data_version"] == before["data_version"]
+    feed.upsert("users", 3, user(NOW, name="Cleo"))
+    client.post("/feed/pull")
+    after = client.get("/feed").json()
+    assert after["data_version"] != before["data_version"]
+    assert after["last_pull_at"] > before["last_pull_at"]
 
 
 def test_historic_data_offers_only_its_group_field_and_count_to_slice_by(
@@ -392,7 +511,7 @@ def test_days_too_far_back_for_a_date_answer_the_most_buckets(
         for v in d.views
         if isinstance(v, TimeseriesView)
     )
-    answer = post(
+    answer = view_series(
         client, f"/dashboards/{dashboard}/views/{view}/series", {"days": days}
     )
     assert answer["days"] == days
@@ -434,7 +553,7 @@ def test_every_configured_view_answers(
         for view in dashboard.views:
             where = f"{dashboard.id}/{view.id}"
             if isinstance(view, TimeseriesView):
-                answer = post(
+                answer = view_series(
                     client, f"/dashboards/{dashboard.id}/views/{view.id}/series", {}
                 )
                 assert [g["id"] for g in answer["graphs"]] == [
@@ -507,7 +626,9 @@ def test_a_view_reads_one_dataset_for_all_its_graphs(
         return found
 
     monkeypatch.setattr(store, "dataset", dataset)
-    answer = post(client, f"/dashboards/{dashboard.id}/views/{view.id}/series", {})
+    answer = view_series(
+        client, f"/dashboards/{dashboard.id}/views/{view.id}/series", {}
+    )
     assert len(answer["graphs"]) == len(view.graphs)
     assert calls == [view.entity]
 
@@ -522,9 +643,9 @@ def test_view_series_take_the_viewers_filters_and_days(
         if isinstance(v, TimeseriesView) and v.entity == "users"
     )
     path = f"/dashboards/{dashboard.id}/views/{view.id}/series"
-    every = post(client, path, {"days": None})
+    every = view_series(client, path, {"days": None})
     assert every["days"] is None
-    only_ben = post(client, path, {"filters": ["name:in:Ben"]})
+    only_ben = view_series(client, path, {"filters": ["name:in:Ben"]})
     assert only_ben["filters"][-1] == "name:in:Ben"
     totals = [
         sum(v for v in line["values"] if v) for line in only_ben["graphs"][0]["lines"]
@@ -536,3 +657,81 @@ def test_view_series_take_the_viewers_filters_and_days(
         ).status_code
         == 404
     )
+
+
+def test_a_stream_keeps_no_answer_once_a_pull_replaced_its_data(
+    client: TestClient, analytics_config: AppConfig
+) -> None:
+    view = next(
+        v
+        for d in analytics_config.dashboards.dashboards
+        for v in d.views
+        if isinstance(v, TimeseriesView) and sum(len(g.lines) for g in v.graphs) > 1
+    )
+    store = client.app.state.metrics_store  # type: ignore[attr-defined]
+    store.invalidate()
+    stream = views.view_series(
+        store, analytics_config, view, view.graphs, [], view.days, NOW
+    )
+    first = next(stream)
+    assert first["kind"] == "line"
+    # A pull changes the data while the stream is still computing.
+    store.invalidate()
+    rest = list(stream)
+    assert [m for m in rest if m["kind"] == "line"]
+    # Its later lines, from the data before the pull, are not kept for the
+    # requests after it.
+    assert store.answers_size() == 0
+
+
+def test_schema_describes_the_fields_the_config_describes(
+    client: TestClient, analytics_config: AppConfig
+) -> None:
+    entity = "telemetry_events"
+    settings = analytics_config.metrics.entities[entity]
+    answer = client.get(f"/analytics/{entity}/schema").json()
+    names = [f["field"] for f in answer["fields"]["metadata"]] + answer["fields"][
+        "metrics"
+    ]
+    descriptions = answer["descriptions"]
+    for name in names:
+        assert descriptions.get(name) == settings.describe(name), name
+    # A field described only by its prefix, such as one of an event's own.
+    assert any(name not in settings.fields and name in descriptions for name in names)
+    for name, text in analytics_config.metrics.summary_fields.items():
+        assert descriptions[name] == text
+
+
+def test_logs_csv_has_every_entry_with_all_its_fields(
+    client: TestClient, analytics_config: AppConfig, feed: FakeFeed
+) -> None:
+    call = {**agent_call(1, NOW), "error": "=HYPERLINK(1)"}
+    feed.upsert("agent_calls", 9, call)
+    assert client.post("/feed/pull").json()["error"] is None
+    response = client.post("/analytics/agent_calls/logs/csv", json={"filters": []})
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/csv")
+    rows = list(csv.DictReader(io.StringIO(response.text)))
+    every = post(client, "/analytics/agent_calls/logs", {"limit": 500})
+    # Every entry, newest first, as the logs list them.
+    assert [r["name"] for r in rows] == [e["name"] for e in every["entries"]]
+    nine = next(r for r in rows if r["name"] == "9")
+    # Details come too, an object as JSON; a formula a user could write is
+    # escaped.
+    assert json.loads(nine["input"]) == call["input"]
+    assert nine["error"] == "'=HYPERLINK(1)"
+    only = client.post(
+        "/analytics/agent_calls/logs/csv", json={"filters": ["call_id:in:9"]}
+    )
+    assert [r["name"] for r in csv.DictReader(io.StringIO(only.text))] == ["9"]
+    wrong = client.post("/analytics/agent_calls/logs/csv", json={"filters": ["x:no"]})
+    assert wrong.status_code == 400
+
+
+def test_schema_says_where_an_entity_holds_a_conversation(
+    client: TestClient, analytics_config: AppConfig
+) -> None:
+    for entity, settings in analytics_config.metrics.entities.items():
+        found = client.get(f"/analytics/{entity}/schema").json()["conversation"]
+        expected = settings.conversation
+        assert found == (None if expected is None else expected.model_dump())

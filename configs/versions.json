@@ -26,7 +26,13 @@
         "Metrics core rewritten from Near AI's metrics_core (MIT), with loaders for users, telemetry events, agent calls, feedback and Historic Data, built for small data.",
         "Per entity under /analytics/<entity>/: table, table CSV, schema, slices (what a viewer may slice by), logs, log entry and time series. Answers kept in memory up to a size until a pull changes the data.",
         "Dashboard views name their entity, columns, slices or groups and default filters; timeseries views their graphs and lines, a line with the parameters a viewer may change, served by POST /dashboards/<d>/views/<v>/series. A/B logs and A/B results of agent calls.",
-        "User lifespan (signup to latest event) in the users table, time since signup on telemetry events, and retention of users active 1 hour and 1 day after signup."
+        "User lifespan (signup to latest event) in the users table, time since signup on telemetry events, and retention of users active 1 hour and 1 day after signup.",
+        "Web dashboard: dashboard list, then timeseries, table and logs views in the control panel layout; view state, graphs a viewer edits or adds included, in the URL; Reset view; data freshness and a refresh button.",
+        "POST .../series streams NDJSON line by line, for the view's graphs or a viewer's; GET /feed; share and retention lines take min_denominator.",
+        "Logs views may show groups as timelines: telemetry sessions with user, device, screens visited and events in time.",
+        "Tables: columns from a tree with field descriptions (configs/metrics.json), and a field's parts as columns, such as latency_ms/max, CSV included; each row's common fields, and the table's; a column's or a cell's details. Users table: one row until sliced.",
+        "Field units in configs/metrics.json: graphs of fields in ms, such as latency_ms, show seconds.",
+        "Logs: Download logs (POST /analytics/<entity>/logs/csv), aggregated metadata and metrics JSON of a group, and an agent call's message history and system prompt from the conversation in configs/metrics.json."
       ],
       "compatibility": "In development: no compatibility promised yet."
     }

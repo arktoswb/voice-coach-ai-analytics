@@ -7,6 +7,7 @@
   or grouped by, for a viewer to pick from. A time series line asks with the
   view's filters and its own.
 - POST logs: entries one by one, or grouped, a page at a time.
+- POST logs/csv: every entry the filters keep, with all its fields, as CSV.
 - GET logs/{entry_id}: one entry with its details, by its name, which
   may hold "/".
 - POST timeseries: lines over time buckets.
@@ -63,6 +64,10 @@ class LogsRequest(BaseModel):
     limit: int | None = Field(default=None, ge=1)
 
 
+class LogsCsvRequest(BaseModel):
+    filters: list[str] = []
+
+
 class SlicesRequest(BaseModel):
     filters: list[str] = []
     # Fields already sliced by, left out of the answer.
@@ -110,13 +115,33 @@ def make_router(entity: str) -> APIRouter:
     @router.get("/schema")
     def schema(config: ConfigDep, store: MetricsStoreDep) -> dict[str, Any]:
         settings = store.settings(entity)
+        fields = store.fields(entity)
         return {
             "entity": entity,
             "description": settings.description,
             "time_field": settings.time_field,
+            # By number field: its unit, such as ms, where it has one.
+            "units": settings.units,
             "distinct_field": settings.distinct_field,
             "detail_fields": settings.detail_fields,
-            "fields": store.fields(entity),
+            # Where its entries hold a conversation, such as an agent call's
+            # system prompt and messages, if they do.
+            "conversation": settings.conversation,
+            "fields": fields,
+            # By field: what it holds, from the metrics config. Fields
+            # without a description are left out.
+            "descriptions": {
+                name: text
+                for name in [
+                    *config.metrics.summary_fields,
+                    *(f["field"] for f in fields["metadata"]),
+                    *fields["metrics"],
+                ]
+                if (
+                    text := config.metrics.summary_fields.get(name)
+                    or settings.describe(name)
+                )
+            },
             "filter_operators": ["in", "not_in", "range"],
             "sort_orders": list(SortOrder),
             "absent_metrics": list(AbsentMetrics),
@@ -148,6 +173,17 @@ def make_router(entity: str) -> APIRouter:
             limit=min(request.limit or page.default, page.max),
         )
         return answer(lambda: views.logs(store, config, entity, params))
+
+    @router.post("/logs/csv")
+    def logs_csv(request: LogsCsvRequest, store: MetricsStoreDep) -> Response:
+        found = answer(lambda: views.logs_csv(store, entity, request.filters))
+        return Response(
+            content=found,
+            media_type="text/csv",
+            headers={
+                "Content-Disposition": f'attachment; filename="{entity}-logs.csv"'
+            },
+        )
 
     # path: an entry's name may hold "/", as Historic Data's day/metric/group.
     @router.get("/logs/{entry_id:path}")

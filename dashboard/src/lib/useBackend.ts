@@ -12,22 +12,24 @@ export type Loaded<T> = {
 
 type State<T> = Loaded<T> & { path: string };
 
-// Reads a backend path, and again every refreshSeconds when given.
+// Reads a backend path, and again whenever version changes, such as the
+// data version from GET /feed, for an answer computed from the analytics
+// data. A version of null waits for the first one. While it reloads, the
+// path's last answer stays.
 //
 // Only the latest request for the current path may set the result: when the
-// path changes, or a refresh starts before the last one answered, earlier
-// requests are aborted and their answers ignored. Data of another path is
-// never returned.
-export function useBackend<T>(path: string, refreshSeconds?: number): Loaded<T> {
+// path or the version changes before the last request answered, it is
+// aborted and its answer ignored. Data of another path is never returned.
+export function useBackend<T>(path: string, version?: string | null): Loaded<T> {
   const [state, setState] = useState<State<T>>({ path, data: null, error: null, loading: true });
 
   useEffect(() => {
-    let current: AbortController | null = null;
+    if (version === null) {
+      return;
+    }
+    const controller = new AbortController();
 
     const load = async () => {
-      current?.abort();
-      const controller = new AbortController();
-      current = controller;
       try {
         const data = await getJson<T>(path, controller.signal);
         if (!controller.signal.aborted) {
@@ -49,12 +51,8 @@ export function useBackend<T>(path: string, refreshSeconds?: number): Loaded<T> 
     };
 
     void load();
-    const timer = refreshSeconds ? setInterval(() => void load(), refreshSeconds * 1000) : undefined;
-    return () => {
-      current?.abort();
-      clearInterval(timer);
-    };
-  }, [path, refreshSeconds]);
+    return () => controller.abort();
+  }, [path, version]);
 
   if (state.path !== path) {
     return { data: null, error: null, loading: true };

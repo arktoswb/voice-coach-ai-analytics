@@ -3,6 +3,7 @@ series."""
 
 import csv
 import io
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -209,6 +210,90 @@ def test_slice_options_come_from_the_filtered_entries_only() -> None:
     assert slice_options(same, []) == []
 
 
+def test_a_table_row_shows_what_its_entries_have_in_common() -> None:
+    entries = [
+        call("1", "create", NOW, model="fast", route="a"),
+        call("2", "create", NOW, model="fast", route="b"),
+        call("3", "remake", NOW, model="slow", route="a"),
+        call("4", "remake", NOW, model="slow", route="a"),
+    ]
+    table = create_table(
+        entries, categorize(entries), TableParams(slices=["agent"]), None, 2
+    )
+    commons = {row.key["agent"]: row.common for row in table.rows}
+    # The slice is the row's key, not repeated; a field that differs within
+    # a row is left out; the time, the same in every entry, is the table's.
+    assert commons == {
+        "create": {"model": "fast"},
+        "remake": {"model": "slow", "route": "a"},
+    }
+    assert table.common == {"time": NOW.isoformat()}
+    public = table.public()
+    assert public["rows"][0]["common"] == {"model": "fast"}
+    assert public["common"] == {"time": NOW.isoformat()}
+
+
+def test_a_row_of_one_entry_shows_all_its_fields() -> None:
+    entries = [
+        call("1", "create", NOW, person="Anna"),
+        call("2", "create", NOW - timedelta(days=1), person="Ben"),
+    ]
+    table = create_table(
+        entries, categorize(entries), TableParams(slices=["person"]), None, 2
+    )
+    # A field different for every entry, or a time, is still what a row of
+    # one entry has: agent is the same everywhere, so the table's.
+    assert [row.common for row in table.rows] == [
+        {"time": NOW.isoformat()},
+        {"time": (NOW - timedelta(days=1)).isoformat()},
+    ]
+    assert table.common == {"agent": "create"}
+    # One time is its own earliest and latest.
+    row = table.rows[0]
+    assert row.summary.cell("time/min") == {"value": NOW.isoformat()}
+    assert row.summary.cell("time/max") == {"value": NOW.isoformat()}
+
+
+def test_a_column_may_be_a_part_of_a_field() -> None:
+    table = create_table(
+        ENTRIES,
+        CATEGORIES,
+        TableParams(
+            slices=["agent"],
+            columns=[
+                "latency/max",
+                "latency/sum",
+                "latency/n",
+                "time/min",
+                "latency/x",
+            ],
+            absent_metrics=AbsentMetrics.ACCEPT_SUBSET,
+        ),
+        None,
+        2,
+    )
+    remake = next(row for row in table.rows if row.key["agent"] == "remake")
+    cells = {c["field"]: remake.summary.cell(c["field"]) for c in table.columns}
+    # Remake calls: latencies 50 and none, at NOW - 1 day and NOW.
+    assert cells["latency/max"] == {"value": 50}
+    assert cells["latency/sum"] == {"value": 50}
+    assert cells["latency/n"] == {"value": 1}
+    assert cells["time/min"] == {"value": (NOW - timedelta(days=1)).isoformat()}
+    assert cells["latency/x"] is None
+    units = {c["field"]: c["unit"] for c in table.columns}
+    assert units["time/min"] == "timestamp"
+    assert units["latency/n"] == "number"
+    rows = list(csv.reader(io.StringIO(table.csv())))
+    assert rows[0] == [
+        "agent",
+        "latency/max",
+        "latency/sum",
+        "latency/n",
+        "time/min",
+        "latency/x",
+    ]
+
+
 def test_table_keeps_true_and_1_apart_as_filters_do() -> None:
     entries = [
         Entry("a", {"x": True}, {}),
@@ -395,6 +480,13 @@ def test_share_is_the_part_of_the_entries_that_match() -> None:
     assert answer["lines"][0]["values"] == [None, 1, 0, 1]  # type: ignore[index]
 
 
+def test_a_share_needs_its_min_denominator_of_entries() -> None:
+    line = Line("Fast", Aggregate.SHARE, match=["latency:range::100"])
+    answer = series([replace(line, min_denominator=2)])
+    # Only the bucket of 2 calls has enough of them.
+    assert answer["lines"][0]["values"] == [None, None, 0, None]  # type: ignore[index]
+
+
 def test_fill_puts_in_parameter_values() -> None:
     assert fill("latency:range:{limit}:", {"limit": 15000.0}) == "latency:range:15000:"
     assert fill("x:in:{a},{b}", {"a": 1.5, "b": -2.0}) == "x:in:1.5,-2"
@@ -433,8 +525,8 @@ def test_series_counts_distinct_returning_and_retention() -> None:
         [
             Line("Users", Aggregate.DISTINCT),
             Line("Returning", Aggregate.RETURNING),
-            Line("Retention", Aggregate.RETENTION, min_previous=1),
-            Line("Strict", Aggregate.RETENTION, min_previous=2),
+            Line("Retention", Aggregate.RETENTION, min_denominator=1),
+            Line("Strict", Aggregate.RETENTION, min_denominator=2),
         ]
     )
     values = [line["values"] for line in answer["lines"]]  # type: ignore[attr-defined]

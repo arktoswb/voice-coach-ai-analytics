@@ -159,6 +159,8 @@ class DashboardServerConfig(_Model):
     description: str
     host: str
     port: int = Field(ge=1, le=65535)
+    # How often an open dashboard reads GET /feed.
+    feed_poll_seconds: float = Field(gt=0)
 
     @property
     def url(self) -> str:
@@ -395,6 +397,11 @@ class Aggregate(StrEnum):
     RETENTION = "retention"
 
 
+# The aggregates that are a share of a denominator. A line of one may set
+# min_denominator: below it, a bucket is null, not a share of too few to mean
+# anything.
+RATIO_AGGREGATES = frozenset({Aggregate.SHARE, Aggregate.RETENTION})
+
 # The aggregates that count distinct values of their field. Without a field
 # they take their entity's distinct_field.
 DISTINCT_AGGREGATES = frozenset(
@@ -412,6 +419,31 @@ class SeriesEnd(StrEnum):
     LAST_ENTRY = "last_entry"
 
 
+class ConversationMessage(_Model):
+    # Who said it, such as user or assistant.
+    role: str
+    # Where it is: a field, then the keys into its value, such as
+    # model_input/user for the user key of the model_input field.
+    path: str
+
+
+class Conversation(_Model):
+    """Where an entry, such as an agent call, holds what was said: its system
+    prompt and its messages in order. The dashboard shows them as a message
+    history and a system prompt."""
+
+    # The path of the system prompt, as a message's path.
+    system: str | None = None
+    messages: list[ConversationMessage] = []
+
+
+class FieldUnit(StrEnum):
+    """The unit of a number field."""
+
+    # Milliseconds: graphs show seconds.
+    MILLISECONDS = "ms"
+
+
 class MetricsEntity(_Model):
     description: str
     # The metadata field that places an entry in time.
@@ -422,6 +454,36 @@ class MetricsEntity(_Model):
     # Fields the loader puts in an entry's details, shown only when the entry
     # is opened, never aggregated.
     detail_fields: list[str]
+    # The description of each field. A key ending in / describes every field
+    # that starts with it, unless the field has its own.
+    fields: dict[str, str] = {}
+    # The unit of each number field that has one, such as ms for a latency in
+    # milliseconds, which graphs show in seconds.
+    units: dict[str, FieldUnit] = {}
+    # Where its entries hold a conversation, if they do. Each path starts at
+    # a detail field: an entry's details come when it is opened.
+    conversation: Conversation | None = None
+
+    @model_validator(mode="after")
+    def _check_conversation(self) -> Self:
+        if self.conversation is None:
+            return self
+        paths = [m.path for m in self.conversation.messages]
+        if self.conversation.system is not None:
+            paths.append(self.conversation.system)
+        for path in paths:
+            if path.split("/")[0] not in self.detail_fields:
+                raise ValueError(
+                    f"conversation: {path} does not start at a detail field"
+                )
+        return self
+
+    def describe(self, field: str) -> str | None:
+        """The field's description: its own, or that of its longest prefix."""
+        if field in self.fields:
+            return self.fields[field]
+        prefixes = [k for k in self.fields if k.endswith("/") and field.startswith(k)]
+        return self.fields[max(prefixes, key=len)] if prefixes else None
 
 
 class LogsPage(_Model):
@@ -491,6 +553,9 @@ class MetricsConfig(_Model):
     # user/name.
     user_prefix: str
     cache: ResultCache
+    # The fields every summary of entries has, such as size/count, and their
+    # descriptions.
+    summary_fields: dict[str, str]
     logs_page: LogsPage
     time_series: TimeSeriesConfig
     entities: dict[str, MetricsEntity]
@@ -543,12 +608,35 @@ class TableView(_ViewBase):
     absent_metrics: AbsentMetrics
 
 
+class LogsTimeline(_Model):
+    """How a logs view shows each group as a timeline, such as one visit:
+    its entries oldest first, each at its time since the group's first."""
+
+    # Fields of the group's summary shown in its header, such as its user
+    # and client system.
+    header: list[str]
+    # Fields whose values, in time order, make the group's path, such as the
+    # screens of a visit. A value repeated in a row is shown once.
+    path: list[str]
+    # Each entry shows its fields that start with one of these, next to its
+    # columns, such as data/ for an event's own fields.
+    inline_prefixes: list[str]
+
+
 class LogsView(_ViewBase):
     type: Literal[ViewType.LOGS]
     # Group the entries by these, as conditions. Empty: one by one.
     groups: list[str]
     # The fields shown for each entry, in order.
     columns: list[str]
+    # Show each group as a timeline. Needs groups.
+    timeline: LogsTimeline | None = None
+
+    @model_validator(mode="after")
+    def _check_timeline(self) -> Self:
+        if self.timeline is not None and not self.groups:
+            raise ValueError(f"view {self.id}: a timeline needs groups")
+        return self
 
 
 # A parameter's name, and the parameter in a condition: {name}.
@@ -605,9 +693,11 @@ class SeriesLine(_Model):
     filters: list[str] = []
     # One line per value of this field.
     slice_field: str | None = None
-    # retention only: below this many distinct values in the bucket before,
-    # the line is null there, not a share of too few to mean anything.
-    min_previous: int | None = Field(default=None, ge=1)
+    # Ratio aggregates only (share, retention): the least denominator a
+    # bucket needs to show a value, else it is null: the entries in the
+    # bucket for share, the distinct values in the bucket before for
+    # retention. None: 1.
+    min_denominator: int | None = Field(default=None, ge=1)
     # percentile only: which one, from 0 to 100, such as 50 for the median.
     percentile: float | None = Field(default=None, ge=0, le=100)
     # share only: the conditions an entry matches to count, of the line's
@@ -640,10 +730,11 @@ class SeriesLine(_Model):
         }
         if self.aggregate in needs and self.field is None:
             raise ValueError(f"line {self.label}: {self.aggregate} needs a field")
-        retention = self.aggregate is Aggregate.RETENTION
-        if retention != (self.min_previous is not None):
+        ratio = self.aggregate in RATIO_AGGREGATES
+        if self.min_denominator is not None and not ratio:
             raise ValueError(
-                f"line {self.label}: min_previous goes with aggregate retention"
+                f"line {self.label}: min_denominator goes with a ratio aggregate: "
+                f"{', '.join(sorted(RATIO_AGGREGATES))}"
             )
         return self
 

@@ -15,6 +15,11 @@ from app.core.config import AbsentMetrics
 from app.services.metrics.conditions import Condition
 from app.services.metrics.entry import Category, Entry, Value, categorize, text
 
+# A field's parts a table may show as columns of their own, by the name a
+# column gives after the field, such as latency_ms/max: a metric's mean, min,
+# max, sum and number of values; a time's earliest, latest and number.
+SUBMETRICS = {"mean": "value", "min": "min", "max": "max", "sum": "sum", "n": "n"}
+
 SIZE_COUNT = "size/count"
 SIZE_DISTINCT = "size/distinct"
 
@@ -28,7 +33,25 @@ class Summary:
     metrics: dict[str, dict[str, float]]
 
     def cell(self, name: str) -> dict[str, Any] | None:
-        return self.metadata.get(name) or self.metrics.get(name)
+        """A field's cell, or one part of it as a cell of its own: the field
+        then a sub-metric of SUBMETRICS, such as latency_ms/max, so a table
+        and its CSV can show it as a column. A field with that very name
+        comes first."""
+        found = self.metadata.get(name) or self.metrics.get(name)
+        if found is not None:
+            return found
+        field, _, part = name.rpartition("/")
+        key = SUBMETRICS.get(part)
+        whole = self.metadata.get(field) or self.metrics.get(field)
+        if key is None or whole is None:
+            return None
+        if key not in whole and key in ("min", "max") and "value" in whole:
+            # One value, as a time the same in all entries: no range is kept,
+            # but it is its own earliest and latest.
+            return {"value": whole["value"]}
+        if key not in whole:
+            return None
+        return {"value": whole[key]}
 
     def public(self) -> dict[str, Any]:
         return {"metadata": self.metadata, "metrics": self.metrics}

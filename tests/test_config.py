@@ -13,6 +13,7 @@ from app.core.config import (
     AppConfig,
     ConfigError,
     LineParameter,
+    MetricsEntity,
     Secrets,
     SeriesGraph,
     SeriesLine,
@@ -234,9 +235,9 @@ def test_flatten_takes_only_json_fields_of_telemetry(
         {"label": "x", "aggregate": "percentile", "field": "f"},
         {"label": "x", "aggregate": "mean", "field": "f", "percentile": 50},
         {"label": "x", "aggregate": "percentile", "field": "f", "percentile": 101},
-        {"label": "x", "aggregate": "retention", "field": "f"},
-        {"label": "x", "aggregate": "distinct", "field": "f", "min_previous": 3},
-        {"label": "x", "aggregate": "retention", "field": "f", "min_previous": 0},
+        {"label": "x", "aggregate": "distinct", "field": "f", "min_denominator": 3},
+        {"label": "x", "aggregate": "mean", "field": "f", "min_denominator": 3},
+        {"label": "x", "aggregate": "retention", "field": "f", "min_denominator": 0},
     ],
 )
 def test_lines_need_their_aggregates_settings_and_only_they_have_them(
@@ -382,3 +383,56 @@ def test_a_view_sliced_twice_by_the_same_fails(configs_copy: Path) -> None:
     path.write_text(json.dumps(data))
     with pytest.raises(ConfigError, match="Sliced twice"):
         store.check_config(load_config(configs_copy, env_file=None))
+
+
+def test_a_logs_timeline_needs_groups(configs_copy: Path) -> None:
+    menu = _menu(configs_copy)[1]
+    path, data, view = next(
+        (path, data, view)
+        for path, data in (_dashboard(configs_copy, id) for id in menu["dashboards"])
+        for view in data["views"]
+        if view["type"] == "logs"
+    )
+    view["timeline"] = {"header": [], "path": [], "inline_prefixes": []}
+    view["groups"] = []
+    path.write_text(json.dumps(data))
+    with pytest.raises(ConfigError, match="timeline needs groups"):
+        load_config(configs_copy, env_file=None)
+
+
+def test_a_field_takes_its_own_description_or_its_longest_prefixs() -> None:
+    entity = MetricsEntity.model_validate(
+        {
+            "description": "",
+            "time_field": "t",
+            "distinct_field": None,
+            "series_end": "now",
+            "detail_fields": [],
+            "fields": {"data/": "Any.", "data/x/": "Of x.", "data/x/own": "Own."},
+        }
+    )
+    assert entity.describe("data/y") == "Any."
+    assert entity.describe("data/x/z") == "Of x."
+    assert entity.describe("data/x/own") == "Own."
+    assert entity.describe("other") is None
+
+
+def test_a_conversation_reads_detail_fields() -> None:
+    entity = {
+        "description": "",
+        "time_field": "t",
+        "distinct_field": None,
+        "series_end": "now",
+        "detail_fields": ["model_input"],
+    }
+    found = MetricsEntity.model_validate(
+        {**entity, "conversation": {"system": "model_input/system", "messages": []}}
+    )
+    assert found.conversation is not None
+    with pytest.raises(ValidationError, match="detail field"):
+        MetricsEntity.model_validate(
+            {
+                **entity,
+                "conversation": {"messages": [{"role": "user", "path": "prompt"}]},
+            }
+        )

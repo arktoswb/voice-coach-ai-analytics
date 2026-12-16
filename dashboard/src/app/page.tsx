@@ -1,5 +1,5 @@
-import { OpenFirstView } from "@/components/OpenFirstView";
+import { DashboardList } from "@/components/DashboardList";
 
 export default function Home() {
-  return <OpenFirstView />;
+  return <DashboardList />;
 }

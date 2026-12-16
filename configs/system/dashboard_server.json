@@ -1,5 +1,6 @@
 {
-  "description": "Where the Next.js dashboard runs. uv run dev starts it here and tells it the backend's URL from server.json; the dashboard calls the backend through its own /api/ path.",
+  "description": "Where the Next.js dashboard runs. uv run dev starts it here and tells it the backend's URL from server.json; the dashboard calls the backend through its own /api/ path. feed_poll_seconds: how often an open dashboard reads GET /feed, to update how long ago the data was refreshed and to reload its view when the data changed.",
   "host": "127.0.0.1",
-  "port": 3100
+  "port": 3100,
+  "feed_poll_seconds": 30
 }
