@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronDown, ChevronUp, Eye, Loader2 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   getJson,
@@ -40,10 +40,21 @@ export function LogsView({ dashboard, view }: { dashboard: Dashboard; view: View
     [view, state],
   );
   const { data, error, loading } = usePost<LogsResponse>(path, body, dataVersion);
-  // Pages loaded after the first, dropped when the request changes.
+  // Pages loaded after the first, dropped when the first page is reloaded:
+  // for other filters or groups, or new data. A page still on its way then
+  // is cancelled, so it cannot land on the new results.
   const [more, setMore] = useState<LogsResponse[]>([]);
   const [loadingMore, setLoadingMore] = useState(false);
-  useEffect(() => setMore([]), [data]);
+  const [moreError, setMoreError] = useState<string | null>(null);
+  const moreRequest = useRef<AbortController | null>(null);
+  useEffect(() => {
+    moreRequest.current?.abort();
+    moreRequest.current = null;
+    setMore([]);
+    setLoadingMore(false);
+    setMoreError(null);
+  }, [data]);
+  useEffect(() => () => moreRequest.current?.abort(), []);
 
   const pages = data ? [data, ...more] : [];
   const entries = pages.flatMap((page) => page.entries ?? []);
@@ -55,15 +66,33 @@ export function LogsView({ dashboard, view }: { dashboard: Dashboard; view: View
   const timeField = schema?.time_field ?? "";
 
   const loadMore = async () => {
-    if (!last) {
+    // While the first page reloads, the pages shown belong to the request
+    // before: no next page of them.
+    if (!last || loading || moreRequest.current) {
       return;
     }
+    const controller = new AbortController();
+    moreRequest.current = controller;
     setLoadingMore(true);
+    setMoreError(null);
     try {
-      const page = await postJson<LogsResponse>(path, { ...body, offset: last.offset + last.limit });
-      setMore((previous) => [...previous, page]);
+      const page = await postJson<LogsResponse>(
+        path,
+        { ...body, offset: last.offset + last.limit },
+        controller.signal,
+      );
+      if (!controller.signal.aborted) {
+        setMore((previous) => [...previous, page]);
+      }
+    } catch (failure) {
+      if (!controller.signal.aborted) {
+        setMoreError(failure instanceof Error ? failure.message : String(failure));
+      }
     } finally {
-      setLoadingMore(false);
+      if (moreRequest.current === controller) {
+        moreRequest.current = null;
+        setLoadingMore(false);
+      }
     }
   };
 
@@ -152,12 +181,13 @@ export function LogsView({ dashboard, view }: { dashboard: Dashboard; view: View
             {shown < total && (
               <button
                 onClick={() => void loadMore()}
-                disabled={loadingMore}
+                disabled={loadingMore || loading}
                 className="mt-2 w-full rounded-lg border border-gray-300 bg-white py-2 text-sm text-gray-700 hover:bg-gray-50 disabled:opacity-60"
               >
                 {loadingMore ? "Loading" : `Load more (${shown} of ${total} shown)`}
               </button>
             )}
+            {moreError && <p className="mt-1 text-center text-xs text-red-600">{moreError}</p>}
           </div>
         )}
       </div>

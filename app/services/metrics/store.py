@@ -48,6 +48,9 @@ class Dataset:
     entries: tuple[Entry, ...]
     categories: dict[str, Category]
     by_name: dict[str, Entry]
+    # The store's generation the entries were read in: answers computed from
+    # them are kept only while it is current.
+    generation: int
 
 
 def check_config(config: AppConfig) -> None:
@@ -166,6 +169,7 @@ class MetricsStore:
             entries=tuple(entries),
             categories=categorize(entries),
             by_name={e.name: e for e in entries},
+            generation=generation,
         )
         with self._lock:
             if generation == self._generation:
@@ -173,17 +177,28 @@ class MetricsStore:
         return found
 
     def answer[T](
-        self, kind: str, entity: str, request: Any, compute: Callable[[], T]
+        self,
+        kind: str,
+        entity: str,
+        request: Any,
+        compute: Callable[[], T],
+        dataset: Dataset | None = None,
     ) -> T:
         """The kept answer to this request, or compute and keep it while the
-        kept answers fit in the cache's size. request must be JSON."""
+        kept answers fit in the cache's size. request must be JSON.
+
+        dataset: the dataset compute reads, when the caller read it earlier,
+        such as a stream that reads it once for all its answers. Once a pull
+        has replaced it, the cache is neither read nor written: a kept answer
+        would mix newer data into the caller's, and the caller's answer, from
+        older data, must not be kept for later requests."""
         key = json.dumps([kind, entity, request], sort_keys=True, default=str)
         with self._lock:
-            if key in self._results:
+            generation = self._generation if dataset is None else dataset.generation
+            if generation == self._generation and key in self._results:
                 self._results.move_to_end(key)
                 found: T = self._results[key][0]
                 return found
-            generation = self._generation
         result = compute()
         most = self._config.metrics.cache.max_megabytes * BYTES_PER_MEGABYTE
         size = answer_size(result)

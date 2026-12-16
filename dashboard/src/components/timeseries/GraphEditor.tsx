@@ -1,7 +1,7 @@
 "use client";
 
 import { Plus, X } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
 
 import {
   AGGREGATES,
@@ -13,6 +13,9 @@ import {
   type SeriesGraph,
   type SeriesLine,
 } from "@/lib/api";
+import { graphProblems } from "@/lib/graphRules";
+
+import { Dialog } from "../Dialog";
 
 const AGGREGATE_HELP: Record<Aggregate, string> = {
   count: "the number of entries",
@@ -39,44 +42,6 @@ export function newLine(label: string): SeriesLine {
     match: [],
     parameters: [],
   };
-}
-
-// What is wrong with a graph, in the backend's rules, so a viewer fixes it
-// before it is sent.
-export function graphProblems(graph: SeriesGraph): string[] {
-  const problems: string[] = [];
-  if (!graph.title.trim()) {
-    problems.push("The graph needs a title.");
-  }
-  if (graph.lines.length === 0) {
-    problems.push("The graph needs a line.");
-  }
-  const labels = graph.lines.map((line) => line.label.trim());
-  if (new Set(labels).size !== labels.length) {
-    problems.push("Line labels must differ.");
-  }
-  for (const line of graph.lines) {
-    const name = line.label.trim() || "A line";
-    if (!line.label.trim()) {
-      problems.push("Every line needs a label.");
-    }
-    if (NUMBER_AGGREGATES.includes(line.aggregate) && !line.field) {
-      problems.push(`${name}: ${line.aggregate} needs a field.`);
-    }
-    if (line.aggregate === "share" && line.match.length === 0) {
-      problems.push(`${name}: share needs a match condition.`);
-    }
-    if (line.aggregate === "percentile" && line.percentile === null) {
-      problems.push(`${name}: percentile needs a percentile.`);
-    }
-    const conditions = [...line.filters, ...line.match].join(" ");
-    for (const parameter of line.parameters) {
-      if (!conditions.includes(`{${parameter.id}}`)) {
-        problems.push(`${name}: parameter ${parameter.id} is not used in a condition.`);
-      }
-    }
-  }
-  return problems;
 }
 
 // A line as the backend takes it: only the settings its aggregate has.
@@ -110,18 +75,11 @@ export function GraphEditor({
   const fieldsId = useId();
   const numbersId = useId();
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
   const setLine = (index: number, line: SeriesLine) =>
     setDraft({ ...draft, lines: draft.lines.map((l, i) => (i === index ? line : l)) });
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div className="custom-scrollbar max-h-[90vh] w-full max-w-4xl overflow-auto rounded-lg bg-white p-6">
+    <Dialog title="Configure graph" onClose={onClose} closeOnBackdrop={false}>
         <datalist id={fieldsId}>
           {schema?.fields.metadata.map((f) => <option key={f.field} value={f.field} />)}
           {schema?.fields.metrics.map((f) => <option key={f} value={f} />)}
@@ -129,7 +87,6 @@ export function GraphEditor({
         <datalist id={numbersId}>
           {schema?.fields.metrics.map((f) => <option key={f} value={f} />)}
         </datalist>
-        <h3 className="mb-4 text-lg font-semibold">Configure graph</h3>
         <div className="mb-4 grid gap-3 sm:grid-cols-[1fr_auto]">
           <Field label="Title">
             <input
@@ -197,8 +154,7 @@ export function GraphEditor({
             Apply
           </button>
         </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }
 

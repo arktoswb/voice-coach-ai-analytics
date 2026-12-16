@@ -52,8 +52,11 @@ export function Frame({
       <aside
         ref={panelRef}
         style={{ "--panel-width": `${width}px` } as React.CSSProperties}
-        className={`dark-scrollbar fixed inset-y-0 left-0 z-50 w-[85vw] max-w-sm shrink-0 overflow-y-auto bg-[#273141] p-3 text-white shadow-lg transition-transform duration-200 lg:static lg:w-[var(--panel-width)] lg:max-w-none lg:translate-x-0 ${
-          open ? "translate-x-0" : "-translate-x-full"
+        className={`dark-scrollbar fixed inset-y-0 left-0 z-50 w-[85vw] max-w-sm shrink-0 overflow-y-auto bg-[#273141] p-3 text-white shadow-lg transition-[translate,visibility] duration-200 lg:visible lg:static lg:w-[var(--panel-width)] lg:max-w-none lg:translate-x-0 ${
+          // Closed, it is hidden too, not only moved off screen: out of the
+          // Tab order and the accessibility tree. Visibility changes at the
+          // end of the slide, so the panel still slides out.
+          open ? "visible translate-x-0" : "invisible -translate-x-full"
         }`}
       >
         <div className="mb-3 flex items-center justify-between">

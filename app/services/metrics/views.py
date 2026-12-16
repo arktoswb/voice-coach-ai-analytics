@@ -187,7 +187,8 @@ def view_series(
     values of its parameters. All lines are computed from one dataset, read
     once, so a pull in between cannot make them show different data. Each
     line's answer is kept on its own, so changing one line of a graph
-    computes only that line again."""
+    computes only that line again; once a pull replaces the dataset, the
+    rest of the stream neither reads nor keeps answers."""
     data = store.dataset(view.entity)
     for graph in graphs:
         for line in graph.lines:
@@ -205,7 +206,7 @@ def view_series(
                     now,
                 )
                 found = store.answer(
-                    "series", view.entity, key, partial(_create, data, params)
+                    "series", view.entity, key, partial(_create, data, params), data
                 )
             except ValueError as error:
                 yield {"kind": "error", **where, "detail": str(error)}

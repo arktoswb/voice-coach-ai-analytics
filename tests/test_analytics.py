@@ -22,6 +22,7 @@ from app.core.config import (
     TimeseriesView,
     parameters_in,
 )
+from app.services.metrics import views
 from app.services.metrics.aggregate import SIZE_COUNT
 from app.services.metrics.conditions import fill
 from tests.services.fake_feed import (
@@ -653,3 +654,28 @@ def test_view_series_take_the_viewers_filters_and_days(
         ).status_code
         == 404
     )
+
+
+def test_a_stream_keeps_no_answer_once_a_pull_replaced_its_data(
+    client: TestClient, analytics_config: AppConfig
+) -> None:
+    view = next(
+        v
+        for d in analytics_config.dashboards.dashboards
+        for v in d.views
+        if isinstance(v, TimeseriesView) and sum(len(g.lines) for g in v.graphs) > 1
+    )
+    store = client.app.state.metrics_store  # type: ignore[attr-defined]
+    store.invalidate()
+    stream = views.view_series(
+        store, analytics_config, view, view.graphs, [], view.days, NOW
+    )
+    first = next(stream)
+    assert first["kind"] == "line"
+    # A pull changes the data while the stream is still computing.
+    store.invalidate()
+    rest = list(stream)
+    assert [m for m in rest if m["kind"] == "line"]
+    # Its later lines, from the data before the pull, are not kept for the
+    # requests after it.
+    assert store.answers_size() == 0

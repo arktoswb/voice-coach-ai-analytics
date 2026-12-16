@@ -16,8 +16,12 @@
 // opens a view as the viewer left it. Reset drops it too.
 
 import type {
+  Aggregate,
+  Granularity,
+  LineParameter,
   LogsView,
   SeriesGraph,
+  SeriesLine,
   SortOrder,
   TableView,
   TimeseriesView,
@@ -82,14 +86,110 @@ function readGraphs(view: TimeseriesView, raw: string | null): SeriesGraph[] {
   if (raw === null) {
     return view.graphs;
   }
+  let items: unknown;
   try {
-    const items = JSON.parse(raw) as (string | SeriesGraph)[];
-    return items
-      .map((item) => (typeof item === "string" ? view.graphs.find((g) => g.id === item) : item))
-      .filter((graph): graph is SeriesGraph => graph !== undefined);
+    items = JSON.parse(raw);
   } catch {
     return view.graphs;
   }
+  if (!Array.isArray(items)) {
+    return view.graphs;
+  }
+  const graphs: SeriesGraph[] = [];
+  for (const item of items) {
+    const graph = typeof item === "string" ? view.graphs.find((g) => g.id === item) : asGraph(item);
+    // A graph's id names it in the stream and on the page: the first wins.
+    if (graph && !graphs.some((g) => g.id === graph.id)) {
+      graphs.push(graph);
+    }
+  }
+  return graphs;
+}
+
+// A link edited by hand may hold anything. What is not shaped as a graph is
+// left out, so graphRules.ts and the page can read every field; whether the
+// values keep the backend's rules is graphRules.ts's job, which shows the
+// problems on the graph's card.
+
+type Json = Record<string, unknown>;
+
+function isObject(value: unknown): value is Json {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isStrings(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === "string");
+}
+
+function isText(value: unknown): value is string | null | undefined {
+  return value === undefined || value === null || typeof value === "string";
+}
+
+function isNumber(value: unknown): value is number | null | undefined {
+  return value === undefined || value === null || typeof value === "number";
+}
+
+function asParameter(value: unknown): LineParameter | null {
+  if (!isObject(value) || typeof value.id !== "string" || typeof value.metric !== "string") {
+    return null;
+  }
+  return { id: value.id, metric: value.metric, value: typeof value.value === "number" ? value.value : NaN };
+}
+
+function asLine(value: unknown): SeriesLine | null {
+  if (
+    !isObject(value) ||
+    typeof value.label !== "string" ||
+    typeof value.aggregate !== "string" ||
+    !isText(value.field) ||
+    !isText(value.slice_field) ||
+    !isNumber(value.percentile) ||
+    !isNumber(value.min_denominator) ||
+    !isStrings(value.filters ?? []) ||
+    !isStrings(value.match ?? []) ||
+    !Array.isArray(value.parameters ?? [])
+  ) {
+    return null;
+  }
+  const parameters = ((value.parameters as unknown[] | undefined) ?? []).map(asParameter);
+  if (parameters.some((p) => p === null)) {
+    return null;
+  }
+  return {
+    label: value.label,
+    aggregate: value.aggregate as Aggregate,
+    field: value.field ?? null,
+    filters: (value.filters as string[] | undefined) ?? [],
+    slice_field: value.slice_field ?? null,
+    min_denominator: value.min_denominator ?? null,
+    percentile: value.percentile ?? null,
+    match: (value.match as string[] | undefined) ?? [],
+    parameters: parameters as LineParameter[],
+  };
+}
+
+function asGraph(value: unknown): SeriesGraph | null {
+  if (
+    !isObject(value) ||
+    typeof value.id !== "string" ||
+    typeof value.title !== "string" ||
+    !isText(value.description) ||
+    typeof value.granularity !== "string" ||
+    !Array.isArray(value.lines)
+  ) {
+    return null;
+  }
+  const lines = value.lines.map(asLine);
+  if (lines.some((line) => line === null)) {
+    return null;
+  }
+  return {
+    id: value.id,
+    title: value.title,
+    description: value.description ?? "",
+    granularity: value.granularity as Granularity,
+    lines: lines as SeriesLine[],
+  };
 }
 
 export function writeTimeseries(view: TimeseriesView, state: TimeseriesState): URLSearchParams {

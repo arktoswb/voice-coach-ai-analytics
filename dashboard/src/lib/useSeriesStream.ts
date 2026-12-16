@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { postStream, type DrawnLine, type SeriesGraph, type SeriesMessage } from "./api";
+import { graphProblems } from "./graphRules";
 
 export type GraphLine = DrawnLine & {
   // Unique in the graph: the line's label and its slice.
@@ -65,14 +66,28 @@ export function useSeriesStream(
         delete asked.current[id];
       }
     }
-    const due = graphs.filter(
+    const wanted = graphs.filter(
       (g) => contextChanged || dataChanged || asked.current[g.id]?.key !== JSON.stringify(g),
     );
+    // A graph that breaks the backend's rules would fail the whole request:
+    // it shows its problems, and the others are asked for.
+    const broken = new Map(
+      wanted.map((g) => [g.id, graphProblems(g)] as const).filter(([, problems]) => problems.length > 0),
+    );
+    const due = wanted.filter((g) => !broken.has(g.id));
+    for (const [id] of broken) {
+      delete asked.current[id];
+    }
     setData((previous) => {
       const next: Record<string, GraphData> = {};
       for (const graph of graphs) {
         const kept = previous[graph.id];
         const soft = dataChanged && kept !== undefined;
+        const problems = broken.get(graph.id);
+        if (problems) {
+          next[graph.id] = { ...WAITING, status: "done", errors: problems.map((detail) => ({ line: "", detail })) };
+          continue;
+        }
         next[graph.id] = due.includes(graph) && !soft ? WAITING : (kept ?? WAITING);
       }
       return next;
@@ -82,7 +97,7 @@ export function useSeriesStream(
     }
 
     const request = ++requests.current;
-    if (due.length === graphs.length) {
+    if (due.length + broken.size === graphs.length) {
       for (const controller of controllers.current.values()) {
         controller.abort();
       }

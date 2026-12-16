@@ -12,11 +12,15 @@ const dateTime = new Intl.DateTimeFormat(undefined, {
   hour: "2-digit",
   minute: "2-digit",
 });
-const dateOnly = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+// Days of a time series: its buckets start at midnight UTC
+// (bucket_origin in configs/metrics.json), so a day is named in UTC. In the
+// viewer's time zone, west of UTC, each would show as the day before.
+const dateOnly = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
 const dateYear = new Intl.DateTimeFormat(undefined, {
   month: "short",
   day: "numeric",
   year: "numeric",
+  timeZone: "UTC",
 });
 const timeOnly = new Intl.DateTimeFormat(undefined, {
   hour: "2-digit",
@@ -32,6 +36,8 @@ export function formatClock(value: string): string {
   return timeOnly.format(new Date(value));
 }
 
+// A time series bucket's day, in UTC. Times of events stay in the viewer's
+// time zone: formatTime, formatClock.
 export function formatDay(value: string, withYear = false): string {
   return (withYear ? dateYear : dateOnly).format(new Date(value));
 }
