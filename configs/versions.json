@@ -42,6 +42,15 @@
         "README: what the repo is for, what is and is not included, scale, why a separate repo and DB, screenshots."
       ],
       "compatibility": "First release. Later versions migrate its analytics DB."
+    },
+    {
+      "version": "0.1.1",
+      "status": "development",
+      "released_on": null,
+      "changes": [
+        "Reads service API 0.1.1, whose Session Log entries are free text: their duration is no longer stored, and coach_minutes is gone from the users table. coach_sessions counts entries. The text is not stored."
+      ],
+      "compatibility": "Needs service API 0.1.1. Migration 0003 drops the stored coach session durations; Historic Data is unchanged."
     }
   ]
 }

@@ -3,7 +3,7 @@
   "source_service": {
     "description": "The service this repo reads. api_version is the service API version this repo is built against, sent as X-API-Version.",
     "url": "http://127.0.0.1:8000",
-    "api_version": "0.1.0",
+    "api_version": "0.1.1",
     "requested_api_version_header": "X-API-Version",
     "client_version_header": "X-Client-Version",
     "health_path": "/health",

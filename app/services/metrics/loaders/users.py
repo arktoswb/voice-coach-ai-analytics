@@ -13,8 +13,6 @@ from app.models import AgentCall, Artifact, CoachSessionLog, TelemetryEvent, Use
 from app.services.metrics.entry import Entry
 from app.services.metrics.loaders.common import in_days_and_hours, iso, scalars
 
-SECONDS_PER_MINUTE = 60
-
 
 def _by_user(rows: Iterable[Any]) -> dict[str, Any]:
     """The rows' second column by their first, the user id, as text."""
@@ -25,16 +23,13 @@ def load(db: Session, config: AppConfig) -> list[Entry]:
     artifacts = _by_user(
         db.execute(select(Artifact.user_id, func.count()).group_by(Artifact.user_id))
     )
-    sessions = {
-        str(user_id): (count, seconds)
-        for user_id, count, seconds in db.execute(
-            select(
-                CoachSessionLog.user_id,
-                func.count(),
-                func.sum(CoachSessionLog.duration_seconds),
-            ).group_by(CoachSessionLog.user_id)
+    sessions = _by_user(
+        db.execute(
+            select(CoachSessionLog.user_id, func.count()).group_by(
+                CoachSessionLog.user_id
+            )
         )
-    }
+    )
     calls = _by_user(
         db.execute(select(AgentCall.user_id, func.count()).group_by(AgentCall.user_id))
     )
@@ -54,7 +49,6 @@ def load(db: Session, config: AppConfig) -> list[Entry]:
     entries = []
     for user in db.scalars(select(User)):
         id = user.entity_id
-        count, seconds = sessions.get(id, (0, 0))
         lifespan: dict[str, float] = {}
         if id in last:
             # From signup to the user's latest event: how long they stayed.
@@ -77,11 +71,7 @@ def load(db: Session, config: AppConfig) -> list[Entry]:
                 ),
                 metrics={
                     "artifacts": float(artifacts.get(id, 0)),
-                    "coach_sessions": float(count),
-                    "coach_minutes": round(
-                        (seconds or 0) / SECONDS_PER_MINUTE,
-                        precision,
-                    ),
+                    "coach_sessions": float(sessions.get(id, 0)),
                     "telemetry_events": float(events[id]),
                     "active_days": float(len(days[id])),
                     "agent_calls": float(calls.get(id, 0)),

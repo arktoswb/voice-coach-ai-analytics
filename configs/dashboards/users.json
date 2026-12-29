@@ -317,7 +317,6 @@
         "voice_id",
         "artifacts",
         "coach_sessions",
-        "coach_minutes",
         "telemetry_events",
         "lifespan_days",
         "agent_calls"
