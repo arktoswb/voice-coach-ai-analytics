@@ -171,11 +171,8 @@ def session_log(user_id: int, created_at: datetime) -> dict[str, Any]:
     return {
         "user_id": user_id,
         "created_at": iso(created_at),
-        "artifact_id": 1,
-        "artifact_title": "Evening yoga",
-        "started_at": iso(created_at),
-        "duration_seconds": 60,
-        "steps": [{"text": "Breathe", "seconds": 30}],
+        "updated_at": iso(created_at),
+        "text": "Evening yoga, 10 minutes.",
     }
 
 

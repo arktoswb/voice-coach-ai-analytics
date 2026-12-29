@@ -11,7 +11,7 @@
   ],
   "versions": [
     {
-      "version": "0.1.0",
+      "version": "0.1.1",
       "status": "released",
       "released_on": "2026-12-16",
       "changes": [
@@ -39,9 +39,10 @@
         "Graph lines run across days or weeks without a value, such as a ratio under its min_denominator.",
         "Table cells of fields in ms, such as latency_ms and its parts, show seconds, under a header named in seconds, such as latency_s.",
         "Every metric's summary has its median and p95, as table columns such as latency_ms/p95; A/B results show them.",
-        "README: what the repo is for, what is and is not included, scale, why a separate repo and DB, screenshots."
+        "README: what the repo is for, what is and is not included, scale, why a separate repo and DB, screenshots.",
+        "Reads service API 0.1.1: coach_sessions counts Session Log entries, which are free text; their text is not stored."
       ],
-      "compatibility": "First release. Later versions migrate its analytics DB."
+      "compatibility": "First release. Needs service API 0.1.1. Later versions migrate its analytics DB."
     }
   ]
 }
