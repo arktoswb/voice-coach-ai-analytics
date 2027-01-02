@@ -56,6 +56,8 @@ export type Timeline = {
   path: string[];
   // Each entry shows its fields that start with one of these.
   inline_prefixes: string[];
+  // The group whose value is the session a play button replays, when set.
+  replay_session_field: string | null;
 };
 
 export type LogsView = ViewBase & {
@@ -113,6 +115,8 @@ export type DashboardsResponse = {
   title: string;
   refresh_interval_seconds: number;
   feed_poll_seconds: number;
+  // The replay page a session's play button opens.
+  replay_page_url: string;
   dashboards: Dashboard[];
 };
 

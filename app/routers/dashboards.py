@@ -21,6 +21,8 @@ class DashboardsResponse(BaseModel):
     refresh_interval_seconds: float
     # How often the dashboard reads GET /feed.
     feed_poll_seconds: float
+    # The replay page a session's play button opens.
+    replay_page_url: str
     dashboards: list[DashboardEntry]
 
 
@@ -33,6 +35,7 @@ def list_dashboards(config: ConfigDep) -> DashboardsResponse:
         title=config.server.title,
         refresh_interval_seconds=config.change_feed.refresh_interval_seconds,
         feed_poll_seconds=config.dashboard_server.feed_poll_seconds,
+        replay_page_url=config.replay.page_url,
         dashboards=config.dashboards.dashboards,
     )
 

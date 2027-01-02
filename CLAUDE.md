@@ -8,7 +8,7 @@ Start:
 
 1. Read `REPO_ARCHITECTURE.md`.
 2. Read `configs/versions.json`.
-3. For work on the feed or the entities, read `../voice-coach-ai-service/integration_docs/API_ANALYTICS.md` and `TELEMETRY.md`. The service owns them.
+3. For work on the feed or the entities, read `../voice-coach-ai-service/integration_docs/API_ANALYTICS.md` and `TELEMETRY.md`. The service owns them. For session replay, read `../voice-coach-ai-website/integration_docs/REPLAY.md`, which the website owns.
 
 End:
 

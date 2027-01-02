@@ -13,7 +13,7 @@ The change-feed ingest. Every refresh interval, or on `POST /feed/pull`, the bac
 The dashboards, each defined in one file in `configs/dashboards/`:
 
 - Feedback: feature requests and contact messages.
-- Users: Historic Data, signups, active users, retention and activity by day and week, the users table, the telemetry table, and telemetry sessions as timelines.
+- Users: Historic Data, signups, active users, retention and activity by day and week, the users table, the telemetry table, and telemetry sessions as timelines, each with a Play button that replays it in the app.
 - AI agent calls: agents performance (failures, slow calls, median and p95 latency, tokens), agent logs with each call's messages and system prompt, A/B logs with each control call next to its variant calls, and A/B results.
 
 A view is time series graphs, a table or logs. A viewer filters, slices, groups, picks columns, edits graphs and lines, and downloads CSV. Everything a viewer changes lives in the URL, so a shared link shows the same view.
@@ -70,6 +70,8 @@ make dev         # backend at http://127.0.0.1:8100, dashboard at http://127.0.0
 The first run creates the SQLite DB in `data/`, and every start migrates it to the latest schema.
 
 To read the service, run it at the URL in `configs/system/change_feed.json`, and set the same `ANALYTICS_API_KEY` in this repo's `.env` (copy `.env.example`) and in the service's.
+
+To replay sessions, also run `npm run tools` in the website repo, `voice-coach-ai-website`. Its replay page opens at the URL in `configs/system/replay.json`. A replay shows the user's artifacts and Session Log as they are now: the backend reads them from the service when you press Play and does not store them.
 
 ## License
 
