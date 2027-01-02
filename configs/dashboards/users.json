@@ -341,7 +341,7 @@
     {
       "id": "sessions",
       "title": "Sessions",
-      "description": "Telemetry sessions, newest first: each one visit of a client, by session_id, with its user, client system, time span, the screens it went through, and its events as a timeline.",
+      "description": "Telemetry sessions, newest first: each one visit of a client, by session_id, with its user, client system, time span, the screens it went through, and its events as a timeline. Play replays the session in the app.",
       "type": "logs",
       "entity": "telemetry_events",
       "filters": ["session_id"],
@@ -350,7 +350,8 @@
       "timeline": {
         "header": ["user/name", "client/device_type", "client/os", "client/browser", "client_version"],
         "path": ["before/screen", "after/screen"],
-        "inline_prefixes": ["data/", "after/player_state"]
+        "inline_prefixes": ["data/", "after/player_state"],
+        "replay_session_field": "session_id"
       }
     }
   ]

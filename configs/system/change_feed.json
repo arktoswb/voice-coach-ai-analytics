@@ -3,17 +3,20 @@
   "source_service": {
     "description": "The service this repo reads. api_version is the service API version this repo is built against, sent as X-API-Version.",
     "url": "http://127.0.0.1:8000",
-    "api_version": "0.1.1",
+    "api_version": "0.2.0",
     "requested_api_version_header": "X-API-Version",
     "client_version_header": "X-Client-Version",
     "health_path": "/health",
     "request_timeout_seconds": 10,
     "paths": {
-      "description": "The service's change feed endpoints. {entity} is replaced by the entity's name.",
+      "description": "The service's endpoints this repo calls: the change feed, and the content a session replay shows. {entity} is replaced by the entity's name, {media_id} by the id of a step's image or video.",
       "changes": "/analytics/changes",
       "acknowledge": "/analytics/changes/acknowledge",
       "snapshot": "/analytics/snapshot",
-      "snapshot_entity": "/analytics/snapshot/{entity}"
+      "snapshot_entity": "/analytics/snapshot/{entity}",
+      "media": "/media/{media_id}",
+      "example_prompts": "/content/example-prompts",
+      "voices": "/content/voices"
     }
   },
   "key_header": "X-Analytics-Key",

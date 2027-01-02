@@ -43,6 +43,18 @@
         "Reads service API 0.1.1: coach_sessions counts Session Log entries, which are free text; their text is not stored."
       ],
       "compatibility": "First release. Needs service API 0.1.1. Later versions migrate its analytics DB."
+    },
+    {
+      "version": "0.2.0",
+      "status": "development",
+      "released_on": null,
+      "changes": [
+        "Session replay: a Play button on each telemetry session opens the website's replay page and passes it the session by window messages.",
+        "GET /replay/sessions/{session_id} gives a session's stored records; POST /replay/sessions/{session_id}/data gives the data the replay page asks for, read from the service on demand and never stored.",
+        "configs/system/replay.json: the replay page's URL. A logs view's timeline names the group to replay in replay_session_field.",
+        "Reads service API 0.2.0: one user's snapshot rows, images and videos of steps, example prompts and voices."
+      ],
+      "compatibility": "Needs service API 0.2.0. The analytics DB of 0.1.1 works unchanged."
     }
   ]
 }

@@ -1,10 +1,12 @@
 "use client";
 
-import { ChevronDown, ChevronRight, ChevronUp, Eye } from "lucide-react";
+import { ChevronDown, ChevronRight, ChevronUp, Eye, Play } from "lucide-react";
 import { useState } from "react";
 
 import type { LogEntry, LogsResponse, Timeline } from "@/lib/api";
 import { formatClock, formatDuration, formatOffset, formatTime, formatValue } from "@/lib/format";
+import { playSession } from "@/lib/replay";
+import { useDashboards } from "@/lib/useDashboards";
 
 import { Fields, SummaryButtons } from "./LogsView";
 import { JsonPopup } from "./JsonPopup";
@@ -77,6 +79,9 @@ export function SessionTimeline({
   defaultOpen: boolean;
 }) {
   const [open, setOpen] = useState(defaultOpen);
+  const [playError, setPlayError] = useState<string | null>(null);
+  const replayUrl = useDashboards().data?.replay_page_url;
+  const sessionId = timeline.replay_session_field ? group.key[timeline.replay_session_field] : null;
   const entries = [...group.entries].reverse();
   const times = entries.map((e) => timeOf(e, timeField)).filter((t): t is number => t !== null);
   const start = times.length ? Math.min(...times) : null;
@@ -126,8 +131,22 @@ export function SessionTimeline({
           )}
         </div>
         </button>
+        {replayUrl && typeof sessionId === "string" && sessionId !== "" && (
+          <button
+            onClick={() => {
+              setPlayError(null);
+              playSession(replayUrl, sessionId, setPlayError);
+            }}
+            title="Replay this session in the app, in a new window"
+            className="inline-flex shrink-0 items-center gap-1 rounded bg-green-50 px-2.5 py-1.5 text-xs text-gray-700 transition-colors hover:bg-green-200"
+          >
+            <Play size={12} />
+            Play
+          </button>
+        )}
         <SummaryButtons summary={group.summary} />
       </div>
+      {playError && <p className="px-3 pb-2 text-xs text-red-600">Replay: {playError}</p>}
       {open && (
         <ol className="border-t border-gray-200 py-1">
           {entries.map((entry) => (

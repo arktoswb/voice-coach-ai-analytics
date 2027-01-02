@@ -198,11 +198,17 @@ class SourceServicePaths(_Model):
     snapshot: str
     # Holds {entity}, replaced by the entity's name.
     snapshot_entity: str
+    # Holds {media_id}, replaced by the id of a step's image or video.
+    media: str
+    example_prompts: str
+    voices: str
 
     @model_validator(mode="after")
     def _check(self) -> Self:
         if "{entity}" not in self.snapshot_entity:
             raise ValueError("paths.snapshot_entity must hold {entity}")
+        if "{media_id}" not in self.media:
+            raise ValueError("paths.media must hold {media_id}")
         return self
 
 
@@ -262,6 +268,21 @@ class ChangeFeedConfig(_Model):
 
 
 # configs/entities.json
+
+
+class ReplayConfig(_Model):
+    """configs/system/replay.json"""
+
+    description: str
+    page_url: str
+    failed_log_level: str
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if not self.page_url.startswith(("http://", "https://")):
+            raise ValueError("page_url must start with http:// or https://")
+        _check_log_level(self.failed_log_level)
+        return self
 
 
 class UserDeleteAction(StrEnum):
@@ -621,6 +642,9 @@ class LogsTimeline(_Model):
     # Each entry shows its fields that start with one of these, next to its
     # columns, such as data/ for an event's own fields.
     inline_prefixes: list[str]
+    # The group whose value is a telemetry session's id, which a play button
+    # replays. A group without it has no button.
+    replay_session_field: str | None = None
 
 
 class LogsView(_ViewBase):
@@ -869,6 +893,7 @@ class AppConfig(_Model):
     dashboard_server: DashboardServerConfig
     database: DatabaseConfig
     change_feed: ChangeFeedConfig
+    replay: ReplayConfig
     entities: EntitiesConfig
     historic: HistoricConfig
     metrics: MetricsConfig
@@ -918,6 +943,7 @@ CONFIG_FILES: dict[str, tuple[str, type[BaseModel]]] = {
     "dashboard_server": ("system/dashboard_server.json", DashboardServerConfig),
     "database": ("system/database.json", DatabaseConfig),
     "change_feed": ("system/change_feed.json", ChangeFeedConfig),
+    "replay": ("system/replay.json", ReplayConfig),
     "entities": ("entities.json", EntitiesConfig),
     "historic": ("historic.json", HistoricConfig),
     "metrics": ("metrics.json", MetricsConfig),

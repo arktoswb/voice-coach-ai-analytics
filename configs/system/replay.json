@@ -1,0 +1,5 @@
+{
+  "description": "Session replay: a session's play button opens the replay page, a web tool of the website repo, and passes it the session by window messages, as integration_docs/REPLAY.md in the website repo describes. page_url: where the replay page runs; its message_origins must list the dashboard's origin. failed_log_level: the level of the log line when the service does not give some of the content a replay needs, such as when it is down; the replay then plays without it.",
+  "page_url": "http://127.0.0.1:3001/replay/",
+  "failed_log_level": "WARNING"
+}

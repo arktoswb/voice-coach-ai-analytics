@@ -1,14 +1,17 @@
 """The client of the service this repo reads, set up from the change feed
 config: its URL, the version headers and the analytics key. Every call to the
-service goes through here. It only reads the service's feed and snapshot and
-acknowledges changes: it never writes the service's data."""
+service goes through here. It only reads the service's feed, snapshot and the
+content a replay shows, and acknowledges changes: it never writes the
+service's data."""
 
+import re
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
 import httpx2
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 from app.core.config import AppConfig
 
@@ -37,6 +40,10 @@ class SourceServiceError(Exception):
         self.status = status
         self.code = code
         self.details = details or {}
+
+
+class SourceServiceUnreachable(SourceServiceError):
+    """The service did not answer at all."""
 
 
 class Change(BaseModel):
@@ -76,6 +83,30 @@ class SnapshotPage(BaseModel):
     rows: list[SnapshotRow]
     next_after_id: int
     has_more: bool
+
+
+class ExamplePrompts(BaseModel):
+    prompts: list[dict[str, Any]]
+
+
+class Voices(BaseModel):
+    """The whole answer, whatever else it holds."""
+
+    model_config = ConfigDict(extra="allow")
+
+    default: str
+    voices: list[dict[str, Any]]
+
+
+@dataclass(frozen=True)
+class Media:
+    content_type: str
+    content: bytes
+
+
+# Media ids come from telemetry, which any client can send: one that could
+# change the path called is refused.
+MEDIA_ID = re.compile(r"[A-Za-z0-9_-]+")
 
 
 def _error_of(response: httpx2.Response) -> SourceServiceError:
@@ -141,15 +172,21 @@ class SourceService:
         version = body.get("api_version")
         return Reachability(True, version if isinstance(version, str) else None, None)
 
-    def _call[T: BaseModel](
-        self, answer: type[T], method: str, path: str, **kwargs: Any
-    ) -> T:
+    def _request(self, method: str, path: str, **kwargs: Any) -> httpx2.Response:
         try:
             response = self._client.request(method, path, **kwargs)
         except httpx2.HTTPError as error:
-            raise SourceServiceError(f"{type(error).__name__}: {error}") from error
+            raise SourceServiceUnreachable(
+                f"{type(error).__name__}: {error}"
+            ) from error
         if not response.is_success:
             raise _error_of(response)
+        return response
+
+    def _call[T: BaseModel](
+        self, answer: type[T], method: str, path: str, **kwargs: Any
+    ) -> T:
+        response = self._request(method, path, **kwargs)
         try:
             return answer.model_validate_json(response.content)
         except ValidationError as error:
@@ -172,11 +209,49 @@ class SourceService:
         """Where the snapshot stands in the feed, and its entities."""
         return self._call(SnapshotStart, "GET", self._paths.snapshot)
 
-    def snapshot_page(self, entity: str, after_id: int) -> SnapshotPage:
-        """A page of the entity's rows with ids after after_id."""
+    def snapshot_page(
+        self, entity: str, after_id: int, user_id: str | None = None
+    ) -> SnapshotPage:
+        """A page of the entity's rows with ids after after_id, of one user
+        when user_id is given."""
         path = self._paths.snapshot_entity.replace("{entity}", entity)
-        params = {"after_id": after_id, "limit": self._limit}
+        params: dict[str, Any] = {"after_id": after_id, "limit": self._limit}
+        if user_id is not None:
+            params["user_id"] = user_id
         return self._call(SnapshotPage, "GET", path, params=params)
+
+    def user_rows(self, entity: str, user_id: str) -> Iterator[SnapshotRow]:
+        """Every row of the entity the user has now, by id, page by page."""
+        after_id = 0
+        while True:
+            page = self.snapshot_page(entity, after_id, user_id)
+            yield from page.rows
+            if not page.has_more:
+                return
+            if page.next_after_id <= after_id:
+                raise SourceServiceError(
+                    f"The snapshot of {entity} does not move past {after_id}"
+                )
+            after_id = page.next_after_id
+
+    def media(self, media_id: str) -> Media:
+        """The image or video of a step."""
+        if not MEDIA_ID.fullmatch(media_id):
+            raise SourceServiceError("Not a media id")
+        response = self._request(
+            "GET", self._paths.media.replace("{media_id}", media_id)
+        )
+        content_type = response.headers.get("Content-Type", "")
+        if not content_type.startswith(("image/", "video/")):
+            raise SourceServiceError("The media answer is not an image or a video")
+        return Media(content_type, response.content)
+
+    def example_prompts(self) -> ExamplePrompts:
+        return self._call(ExamplePrompts, "GET", self._paths.example_prompts)
+
+    def voices(self) -> Voices:
+        """The coach voices, and the default one."""
+        return self._call(Voices, "GET", self._paths.voices)
 
     def close(self) -> None:
         self._client.close()

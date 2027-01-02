@@ -107,6 +107,9 @@ class FakeFeed:
             after_id = int(params["after_id"])
             limit = int(params["limit"])
             ids = sorted(i for i in self.rows.get(entity, {}) if i > after_id)
+            if "user_id" in params:
+                user_id = int(params["user_id"])
+                ids = [i for i in ids if self.rows[entity][i]["user_id"] == user_id]
             page = ids[:limit]
             return httpx2.Response(
                 200,
